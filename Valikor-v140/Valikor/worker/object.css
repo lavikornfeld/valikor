@@ -1,0 +1,15 @@
+body:has(.paint-layer),body{background:radial-gradient(ellipse at top right,#603586,transparent 62%),linear-gradient(145deg,#143b60,#111332);color:#202044;-webkit-text-stroke:0!important}.paint-layer{display:none!important}body main{background:#f7f5ff!important;border:2px solid #b4b5ff;border-radius:28px;box-shadow:0 8px #23224c,0 22px 54px #0004}body main :is(h1,h2,p,label,summary,#clock,#score){background-image:none;color:#302557;-webkit-text-stroke:0}body #home h1{color:#5724a7}body :is(button,.download,main>a):is(:hover,:not(:hover)){background:var(--owner-control-color,#5940b3)!important;color:white!important;-webkit-text-stroke:0!important;border-radius:16px;box-shadow:0 3px #292051}body #start{background:var(--owner-control-color,#66e6fc)!important;color:#181738!important}header,footer,footer a,footer span{color:white!important;-webkit-text-stroke:0!important}body .site-brand{font-size:15px!important}
+
+html body:has(main){
+ --ink:hsl(204 56% 16%);--accent:hsl(349 95% 72%);--surface:hsl(204 100% 96%);
+ background:linear-gradient(160deg,transparent,var(--ink)),radial-gradient(#ffffff20 1.5px,transparent 1.5px) center/24px 24px,hsl(204 64% 37%)!important;background-attachment:fixed!important;
+ gap:10px;padding:8px 14px;grid-template-rows:auto auto 1fr auto
+}
+html body main{background:var(--surface)!important;color:var(--ink);border:0;border-top:6px solid var(--accent);border-radius:26px;box-shadow:0 7px var(--ink),0 30px 65px #0003}
+html body #home h1,html body main h2{color:var(--ink)!important;-webkit-text-fill-color:currentColor!important;text-shadow:none!important}
+html body :is(button,.download,main>a):is(:hover,:not(:hover)),html body #start{
+ background:var(--owner-control-color,var(--accent))!important;color:var(--ink)!important;border:2px solid var(--ink)!important;border-radius:26px!important;box-shadow:0 3px var(--ink)
+}
+html body button:focus-visible{outline:3px solid #268cf3;outline-offset:3px}
+body .site-brand a{display:inline-flex;align-items:center;gap:10px;font:bold italic clamp(16px,3vw,23px) Arial!important;color:var(--ink)!important;text-decoration:none}
+.site-brand a:before{content:"";flex:none;width:48px;height:48px;background:center/contain no-repeat url('/lion.webp?v=2')}

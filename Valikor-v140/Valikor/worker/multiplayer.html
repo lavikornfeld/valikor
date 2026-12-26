@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Valikor</title>
+<link rel="icon" href="/favicon.png">
+<style>
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;min-height:100dvh;background:radial-gradient(ellipse at 14% 0%,#6a2258,transparent 62%),radial-gradient(ellipse at 100% 88%,#144b76,transparent 58%),#14102d;color:#f7edff;font:17px system-ui,sans-serif}
+main{width:min(100% - 26px,1160px);margin:22px auto;text-align:center}
+nav{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+nav img{width:56px;height:56px;margin-inline-end:auto}
+button,.button{display:inline-block;border:2px solid #9cecff;border-radius:13px;background:#522782;color:#ffe8fa;font:inherit;padding:9px 15px;box-shadow:0 0 0 1px #ff8bd4;text-decoration:none;cursor:pointer}
+button:disabled{opacity:.55;cursor:wait}
+.card{margin:14px 0;padding:16px;border:2px solid #81e2ff;border-radius:21px;background:#20183c;box-shadow:0 0 0 2px #ff89cb}
+h1{font-size:clamp(30px,6vw,59px);line-height:1.02;margin:9px 0 4px}
+h2{font-size:clamp(28px,6vw,60px);margin:.15em 0;color:#9ee9ff}
+p{margin:6px 0 12px}label{display:block;margin:0 0 7px}
+input{font:inherit;padding:8px;color:#171936;background:#fff;border:2px solid #9cecff;border-radius:10px;width:min(100%,260px)}
+.actions{display:flex;justify-content:center;flex-wrap:wrap;gap:8px;margin:10px 0}
+#videos{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(165px,100%),1fr));gap:10px}
+.tile{position:relative;border:2px solid #95ebff;border-radius:15px;overflow:hidden;margin:0;background:#15112c}
+.tile video{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;background:#19143a}
+.tile.local video{transform:scaleX(-1)}
+figcaption{padding:5px 8px;overflow-wrap:anywhere}
+#status{min-height:1.5em;color:#ffc5e8}
+@media(max-width:440px){#videos{grid-template-columns:repeat(2,minmax(0,1fr))} main{margin-top:10px}}
+</style></head>
+<body>
+<main>
+<nav><a class="button" href="/">מסך הבית</a><img src="/favicon.png" alt=""></nav>
+<h1>מולטיפלייר</h1>
+<section id="lobby" class="card">
+<form id="join-form">
+<label for="player">איך יקראו לך בחדר?</label>
+<input id="player" maxlength="24" placeholder="כינוי" autocomplete="off">
+<button id="join" type="submit">פתח חדר</button>
+</form>
+</section>
+<section id="match" class="card" hidden>
+<div class="actions">
+<button id="invite" type="button">העתק קישור לחדר</button>
+<button id="camera-toggle" type="button">הפעל מצלמה</button>
+<button id="microphone-toggle" type="button" aria-pressed="false">הפעל מיקרופון</button>
+<button id="audio-play" type="button" hidden>הפעל שמע מהחברים</button>
+<a class="button" id="leave" href="/">יציאה מהחדר</a>
+</div>
+<input id="invite-url" readonly aria-label="קישור לחדר" hidden>
+<p id="participants"></p>
+<p>כשמפעילים מצלמה או מיקרופון, כל מי שבחדר יכול לראות או לשמוע אותך.</p>
+<button id="room-ready" type="button">אני מוכן</button>
+<h3 id="room-scores-title">לוח תוצאות</h3><ol id="room-scores" aria-labelledby="room-scores-title"></ol>
+<h2 id="target"></h2>
+<p>מי שמביא ראשון מנצח</p>
+<p id="winner" role="status"></p>
+<!-- owner-troll -->
+<button id="skip-target" type="button">אין לנו</button>
+<button id="next" type="button" hidden>סיבוב חדש</button>
+</section>
+<p id="status" role="status"></p>
+<section id="videos" aria-label="מצלמות השחקנים"></section>
+</main>
+<script src="/room-client.js" defer></script>
+</body></html>

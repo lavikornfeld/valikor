@@ -1,0 +1,407 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>תביא את החפץ! | Valikor</title>
+<style>
+*{box-sizing:border-box} [hidden]{display:none!important}
+:root{color-scheme:light}
+body{margin:0;min-height:100svh;display:grid;grid-template-rows:auto 1fr auto;justify-items:center;align-items:center;gap:20px;padding:20px;font:17px system-ui,sans-serif;color:#172a50;background:radial-gradient(ellipse at 13% 19%,#95e7ff 0 23%,transparent 47%),radial-gradient(ellipse at 89% 83%,#ff9acd 0 22%,transparent 48%),linear-gradient(130deg,#c9f3ff 16%,#d8bcff 50%,#ffd3e8 85%)}
+header,footer{width:min(100%,780px);display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+main{text-align:center;width:min(100%,680px);padding:clamp(17px,5vw,42px);background:#fff9fd;border:1px solid #fff;border-radius:34px;box-shadow:0 22px 70px #4d356533;position:relative;overflow:hidden}
+main::before{content:"";position:absolute;inset:0 0 auto;height:8px;background:linear-gradient(100deg,#48cbff,#b68cf5,#ff77bb)}
+h1{font-size:clamp(44px,10vw,82px);line-height:1.02;margin:.2em 0;color:#192b54;letter-spacing:-.06em}
+h2{font-size:clamp(26px,6vw,40px);margin:.15em 0 .4em}
+p{margin:.6em 0 1em;color:#32436b}
+.hero{display:grid;place-items:center;width:108px;height:108px;margin:0 auto 14px;font-size:59px;border-radius:34% 60% 45% 54%;background:linear-gradient(135deg,#85e5ff 12%,#c9a9fa 52%,#ff9dcb 86%);box-shadow:0 12px 31px #ac6fc945}
+button,.download{display:inline-block;border:0;border-radius:15px;padding:12px 23px;background:#254aac;color:#fff;font:800 1rem system-ui;cursor:pointer;margin:4px;text-decoration:none;transition:transform .15s,background .15s}
+button:hover,.download:hover{background:#1c3887} button:active,.download:active{transform:translateY(2px)}
+.secondary{background:#e5efff;color:#1e3773}
+.secondary:hover{background:#d3e4ff}
+#score{font-weight:900;background:#fff;border-radius:100px;padding:7px 14px;display:inline-block;margin:0 0 12px}
+footer{font-size:.85rem} footer a{color:#233b77}
+dialog{width:min(90vw,420px);border:1px solid white;border-radius:22px;padding:20px;color:#172a50;background:#fff9fd}
+dialog::backdrop{background:#20305566}
+input{display:block;width:100%;font:inherit;margin:10px 0;padding:10px;border:1px solid #96a5cb;border-radius:9px}
+#camera.preparing{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;margin:0}
+#camera{position:relative;width:100%;aspect-ratio:4/3;max-height:48svh;overflow:hidden;background:#0d0c1c;border:1px solid #5c527a;border-radius:20px;margin:12px auto}
+video,canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;transform:scaleX(-1)}
+#clock{text-align:start;font-size:24px;font-weight:900;font-variant-numeric:tabular-nums;padding-bottom:6px} #clock.urgent{color:#a72458}
+#timing{display:grid;grid-template-columns:1fr auto;align-items:center;gap:0 12px}
+#track{grid-column:1/-1;height:9px;background:#e5daef;border-radius:20px;overflow:hidden}
+#bar{height:100%;background:linear-gradient(90deg,#47cfff,#ff74bc);transform-origin:right;will-change:transform}
+#notice{min-height:1.3em;color:#32436b;margin:.65em 0;font-size:1rem}
+.pop{animation:pop .32s cubic-bezier(.2,.8,.3,1.18) both}
+@keyframes pop{from{opacity:0;transform:translateY(8px) scale(.96)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){.pop{animation:none}button{transition:none}}
+.audio-setting{display:flex;align-items:center;gap:10px;padding:10px 0}.audio-setting input{width:20px;height:20px;margin:0;accent-color:#254aac}
+</style>
+</head>
+<body>
+<header>
+<button id="settings" class="secondary" type="button">הגדרות</button>
+</header>
+<main>
+<div id="score" aria-live="polite">0 נקודות</div>
+<section id="home">
+<div class="hero" aria-hidden="true">🔎</div>
+<h1>תביא את החפץ!</h1>
+<p>מצאת את החפץ? תראה אותו למצלמה לפני שנגמר הזמן!</p>
+<button id="start">התחל</button>
+<!-- download-slot -->
+</section>
+<section id="round" hidden>
+<h2 id="prompt" aria-live="polite"></h2>
+<div class="hero" id="icon" aria-hidden="true" hidden></div>
+<div id="timing" hidden><div id="clock"></div><button id="skip" class="secondary" type="button">אין לי!</button><div id="track" aria-hidden="true"><div id="bar"></div></div></div>
+<div id="camera" hidden><video id="video" autoplay muted playsinline aria-label="תצוגת מצלמה"></video><canvas id="boxes" aria-hidden="true"></canvas></div>
+<p id="notice" role="status"></p>
+<button id="retry" hidden>נסה שוב</button>
+<button id="back" class="secondary">מסך הבית</button>
+</section>
+</main>
+<footer><span>© 2026 Valikor · האתר הרשמי של המשחק</span>
+<span><a href="https://www.youtube.com/watch?v=YY8Yhpa15Ts">Cipher — Kevin MacLeod</a> · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a></span></footer>
+<dialog id="settings-panel" aria-labelledby="settings-title">
+<h2 id="settings-title">הגדרות</h2>
+<label class="audio-setting"><input id="mute-music" type="checkbox"> השתק מוסיקה</label>
+<label class="audio-setting"><input id="mute-effects" type="checkbox"> השתק סאונד אפקטס</label>
+<form method="dialog"><button type="submit">סגור</button></form>
+</dialog>
+<audio id="home-music" src="https://incompetech.com/music/royalty-free/mp3-royaltyfree/Cipher2.mp3" preload="none" loop></audio>
+<script>
+const $ = id => document.getElementById(id);
+const objects = [
+  {label:'בקבוק', emoji:'🧴', classes:['bottle']},
+  {label:'כוס', emoji:'☕', classes:['cup','wine glass']},
+  {label:'כף', emoji:'🥄', classes:['spoon']},
+  {label:'מזלג', emoji:'🍴', classes:['fork']},
+  {label:'מברשת שיניים', emoji:'🪥', classes:['toothbrush']},
+  {label:'שלט', emoji:'📺', classes:['remote']},
+  {label:'ספר', emoji:'📕', classes:['book']},
+  {label:'מספריים', emoji:'✂️', classes:['scissors']},
+  {label:'תפוח', emoji:'🍎', classes:['apple']},
+  {label:'בננה', emoji:'🍌', classes:['banana']}
+];
+const roundSeconds = [20,21,22,23,24,25];
+let seconds, score = 0;
+let highScore = 0;
+try { highScore = Math.max(0,Number(localStorage.getItem('tavi-best')) || 0); } catch {}
+function recordPoint() {
+  score += 1;
+  $('score').textContent = score === 1 ? 'נקודה אחת' : score + ' נקודות';
+  if (score <= highScore) return;
+  highScore = score;
+  try { localStorage.setItem('tavi-best',String(highScore)); } catch {}
+}
+let audioContext, timerMusic, beat = 0, audioReady = false;
+function readMute(key) {
+  try { return localStorage.getItem(key) === 'true'; } catch { return false; }
+}
+$('mute-music').checked = readMute('tavi-mute-music');
+$('mute-effects').checked = readMute('tavi-mute-effects');
+function tone(pitch, delay, duration, volume) {
+  if (!audioContext) return;
+  const note = audioContext.createOscillator(), level = audioContext.createGain();
+  const now = audioContext.currentTime + delay;
+  note.type = 'triangle';
+  note.frequency.value = 440 * 2 ** ((pitch - 69) / 12);
+  level.gain.setValueAtTime(.001,now);
+  level.gain.exponentialRampToValueAtTime(volume,now+.014);
+  level.gain.exponentialRampToValueAtTime(.001,now+duration);
+  note.connect(level).connect(audioContext.destination);
+  note.start(now);
+  note.stop(now+duration+.01);
+}
+function cue(notes) {
+  if (!audioReady || $('mute-effects').checked) return;
+  notes.forEach((pitch,index) => tone(pitch,index*.11,.13,.16));
+}
+function unlockAudio(event) {
+  if (event.target.closest('a')) return;
+  audioReady = true;
+  const Audio = window.AudioContext || window.webkitAudioContext;
+  if (Audio) {
+    audioContext ??= new Audio();
+    audioContext.resume().catch(() => {});
+  }
+  syncMusic();
+  document.removeEventListener('click',unlockAudio,true);
+}
+document.addEventListener('click',unlockAudio,true);
+function syncMusic() {
+  clearInterval(timerMusic);
+  $('home-music').pause();
+  if (!audioReady || $('mute-music').checked) return;
+  if (phase !== 'playing') {
+    if (phase === 'home') $('home-music').play().catch(() => {});
+    return;
+  }
+  beat = 0;
+  const pattern = [43,0,43,48,46,0,38,0,43,0,50,48,46,0,41,0];
+  function tick() {
+    const pitch = pattern[beat++ % pattern.length];
+    if (pitch) tone(pitch,0,.16,.17);
+  }
+  tick();
+  timerMusic = setInterval(tick,165);
+}
+const wait = ms => new Promise(resolve => setTimeout(resolve,ms));
+const video = $('video');
+const boxes = $('boxes');
+const crop = document.createElement('canvas');
+const cropContext = crop.getContext('2d');
+const hints = 'החזק את החפץ במרכז, באור טוב, לכיוון המצלמה.';
+let detectorPromise, detectorQueue = Promise.resolve(), stream, target, bag = [], lastTarget;
+let generation = 0, phase = 'home', clockFrame, deadline;
+
+function script(src) {
+  return new Promise((resolve,reject) => {
+    const tag = document.createElement('script');
+    const timeout = setTimeout(() => {tag.remove(); reject(new Error('model connection'));}, 25000);
+    tag.src = src;
+    tag.onload = () => {clearTimeout(timeout); resolve();};
+    tag.onerror = () => {clearTimeout(timeout); tag.remove(); reject(new Error('model connection'));};
+    document.head.append(tag);
+  });
+}
+let tfLoading, cocoLoading;
+function loadDetector() {
+  detectorPromise ??= (async () => {
+    tfLoading ??= script('https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js').catch(error => {tfLoading = null; throw error;});
+    await tfLoading;
+    cocoLoading ??= script('https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js').catch(error => {cocoLoading = null; throw error;});
+    await cocoLoading;
+    await tf.ready();
+    try {
+      return await cocoSsd.load({base:'mobilenet_v2'});
+    } catch (error) {
+      if (tf.getBackend() !== 'webgl') throw error;
+      await tf.setBackend('cpu');
+      return cocoSsd.load({base:'lite_mobilenet_v2'});
+    }
+  })().catch(error => {detectorPromise = null; throw error;});
+  return detectorPromise;
+}
+function nextObject() {
+  if (!bag.length) {
+    bag = objects.slice();
+    for (let i = bag.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [bag[i],bag[j]] = [bag[j],bag[i]];
+    }
+    if (bag.at(-1) === lastTarget) bag.unshift(bag.pop());
+  }
+  lastTarget = bag.pop();
+  return lastTarget;
+}
+function stopCamera() {
+  stream?.getTracks().forEach(track => track.stop());
+  stream = null;
+  video.pause();
+  video.srcObject = null;
+}
+function animate(element) {
+  element.classList.remove('pop');
+  void element.offsetWidth;
+  element.classList.add('pop');
+}
+async function newRound(keepCamera = false) {
+  cancelAnimationFrame(clockFrame);
+  if (!keepCamera) stopCamera();
+  const token = ++generation;
+  phase = 'loading';
+  syncMusic();
+  $('home').hidden = true;
+  $('round').hidden = false;
+  for (const id of ['icon','timing','retry']) $(id).hidden = true;
+  $('camera').classList.add('preparing');
+  $('camera').hidden = false;
+  $('prompt').textContent = 'מתכוננים לסיבוב…';
+  $('notice').textContent = 'מפעיל מצלמה ומכין את הזיהוי…';
+  animate($('prompt'));
+  try {
+    const model = await (stream ? loadDetector() : prepareCamera(token));
+    if (token !== generation) return;
+    const times = roundSeconds.length === 1 ? roundSeconds : roundSeconds.filter(time => time !== seconds);
+    seconds = times[Math.floor(Math.random() * times.length)];
+    target = nextObject();
+    $('prompt').textContent = `יש לך ${seconds} שניות להביא...`;
+    $('notice').textContent = '';
+    animate($('prompt'));
+    await wait(900);
+    if (token !== generation) return;
+    $('prompt').textContent = `צריך להביא ${target.label}`;
+    $('icon').textContent = target.emoji;
+    $('icon').hidden = false;
+    $('notice').textContent = 'הטיימר מתחיל בעוד שנייה';
+    animate($('prompt'));
+    animate($('icon'));
+    await wait(1000);
+    if (token !== generation) return;
+    phase = 'playing';
+    syncMusic();
+    cue([67,74]);
+    $('icon').hidden = true;
+    $('timing').hidden = false;
+    $('camera').classList.remove('preparing');
+    $('notice').textContent = hints;
+    outline(null);
+    deadline = performance.now() + seconds * 1000;
+    updateClock(token);
+    scan(model,token);
+  } catch (error) {
+    if (token !== generation) return;
+    stopCamera();
+    phase = 'result';
+    $('camera').hidden = true;
+    $('prompt').textContent = 'הסיבוב עוד לא התחיל';
+    $('retry').hidden = false;
+    $('retry').textContent = 'נסה שוב';
+    $('notice').textContent = error.name === 'NotAllowedError' ? 'אפשר גישה למצלמה בדפדפן ולחץ על ״נסה שוב״.' :
+      error.name === 'NotFoundError' || error.name === 'NotReadableError' ? 'המצלמה לא זמינה. בדוק שהיא מחוברת ופנויה.' :
+      error.message === 'secure context' ? 'פתח את המשחק בקישור מאובטח כדי להפעיל מצלמה.' :
+      'טעינת הזיהוי נכשלה. בדוק את החיבור לאינטרנט ונסה שוב.';
+  }
+}
+function finish(result) {
+  if (result === 'win' && phase !== 'playing') return;
+  if (result === 'win') { recordPoint(); cue([72,76,79]); }
+  if (result === 'time') cue([64,57]);
+  ++generation;
+  cancelAnimationFrame(clockFrame);
+  phase = 'result';
+  syncMusic();
+  stopCamera();
+  $('camera').hidden = $('timing').hidden = true;
+  $('icon').hidden = $('retry').hidden = false;
+  $('icon').textContent = result === 'win' ? '🏆' : result === 'time' ? '⏰' : '📷';
+  $('prompt').textContent = result === 'win' ? 'כל הכבוד! עוד ראונד?' : result === 'time' ? 'נגמר הזמן!' : 'הזיהוי נעצר';
+  $('notice').textContent = result === 'win' ? `זיהיתי ${target.label}! קיבלת נקודה אחת.` : result === 'time' ? `החפץ היה ${target.label}.` : 'בדוק שהמצלמה מחוברת ונסה שוב.';
+  $('retry').textContent = 'סיבוב חדש';
+  animate($('icon'));
+}
+function updateClock(token) {
+  if (token !== generation) return;
+  const left = Math.max(0, (deadline - performance.now()) / 1000);
+  const label = Math.ceil(left) + ' שניות';
+  if ($('clock').textContent !== label) {
+    $('clock').textContent = label;
+    $('clock').classList.toggle('urgent', left <= 5);
+  }
+  $('bar').style.transform = `scaleX(${left / seconds})`;
+  if (left === 0) finish('time');
+  else clockFrame = requestAnimationFrame(() => updateClock(token));
+}
+function outline(box) {
+  const context = boxes.getContext('2d');
+  context.clearRect(0,0,boxes.width,boxes.height);
+  if (!box) return;
+  context.lineWidth = 4;
+  context.strokeStyle = '#84e8ff';
+  context.strokeRect(...box);
+}
+function infer(model, token, scale) {
+  const job = detectorQueue.then(async () => {
+    if (token !== generation || performance.now() >= deadline) return [];
+    const w = video.videoWidth, h = video.videoHeight;
+    if (!w || !h) return [];
+    const x = (1-scale)*w/2, y = (1-scale)*h/2;
+    const width = Math.min(640,Math.round(w*scale));
+    const height = Math.round(width*h/w);
+    if (crop.width !== width) crop.width = width;
+    if (crop.height !== height) crop.height = height;
+    cropContext.drawImage(video,x,y,w*scale,h*scale,0,0,crop.width,crop.height);
+    const result = await model.detect(crop,20,.32);
+    const ratio = w*scale/crop.width;
+    return result.map(p => ({...p,bbox:[p.bbox[0]*ratio+x,p.bbox[1]*ratio+y,p.bbox[2]*ratio,p.bbox[3]*ratio]}));
+  });
+  detectorQueue = job.catch(() => {});
+  return job;
+}
+async function scan(model, token) {
+  const scales = [1,.74,.52];
+  let previous = null, view = 0, frame = -1;
+  try {
+    while (token === generation && performance.now() < deadline) {
+      const currentFrame = video.currentTime;
+      if (frame === currentFrame || !video.videoWidth) {
+        await wait(25);
+        continue;
+      }
+      frame = currentFrame;
+      const results = await infer(model,token,scales[view]);
+      if (token !== generation || performance.now() >= deadline) return;
+      if (boxes.width !== video.videoWidth) boxes.width = video.videoWidth;
+      if (boxes.height !== video.videoHeight) boxes.height = video.videoHeight;
+      const match = results.filter(item => item.score >= .48 && target.classes.includes(item.class))
+        .reduce((best,item) => !best || best.score < item.score ? item : best,null);
+      outline(match?.bbox);
+      const now = performance.now();
+      if (match) {
+        const [x,y,w,h] = match.bbox;
+        const center = [x+w/2,y+h/2];
+        const nearby = previous && now - previous.time < 1700 &&
+          Math.hypot(center[0]-previous.center[0],center[1]-previous.center[1]) < video.videoWidth*.24;
+        if (match.score >= .87 || (nearby && match.score + previous.score >= 1.06)) {
+          finish('win');
+          return;
+        }
+        previous = {time:now,center,score:match.score};
+      } else view = (view + 1) % scales.length;
+      await wait(35);
+    }
+  } catch {
+    if (token === generation) finish('error');
+  }
+}
+async function prepareCamera(token) {
+  if (!navigator.mediaDevices?.getUserMedia) throw new Error('secure context');
+  const modelTask = loadDetector();
+  modelTask.catch(() => {});
+  const camera = await navigator.mediaDevices.getUserMedia({
+    audio:false, video:{width:{ideal:640},height:{ideal:480},facingMode:{ideal:'user'}}
+  });
+  if (token !== generation) {
+    camera.getTracks().forEach(track => track.stop());
+    return;
+  }
+  stream = camera;
+  camera.getVideoTracks()[0].addEventListener('ended', () => {
+    if (stream === camera) finish('error');
+  });
+  video.srcObject = camera;
+  await video.play();
+  return modelTask;
+}
+function home() {
+  ++generation;
+  phase = 'home';
+  syncMusic();
+  cancelAnimationFrame(clockFrame);
+  stopCamera();
+  $('round').hidden = true;
+  $('home').hidden = false;
+}
+$('start').onclick = $('retry').onclick = () => newRound();
+$('skip').onclick = () => {
+  if (phase === 'playing') { cue([70]); newRound(true); }
+};
+$('back').onclick = home;
+$('settings').onclick = () => $('settings-panel').showModal();
+for (const id of ['mute-music','mute-effects']) {
+  $(id).onchange = () => {
+    try { localStorage.setItem('tavi-'+id,String($(id).checked)); } catch {}
+    if (id === 'mute-music') syncMusic();
+  };
+}
+$('home-music').volume = .32;
+window.addEventListener('pagehide', () => {
+  audioReady = false;
+  document.addEventListener('click',unlockAudio,true);
+  home();
+});
+</script>
+</body>
+</html>

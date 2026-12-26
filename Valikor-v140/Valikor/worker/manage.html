@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ניהול Valikor</title>
+<style>
+*{box-sizing:border-box}body{font:17px system-ui;margin:0;padding:20px;color:#17294d;background:linear-gradient(125deg,#a7e9ff,#f4d1fa,#ffc6df);min-height:100vh}
+main{max-width:920px;margin:auto;background:#fff9fd;border-radius:24px;padding:clamp(16px,5vw,35px)}
+h1{margin:.4em 0}label{display:block;margin-top:12px}input,textarea{display:block;width:100%;padding:10px;margin:5px 0;border:1px solid #abaec9;border-radius:8px;font:inherit}
+textarea{min-height:300px;direction:ltr;font:14px monospace}button,a{display:inline-block;margin:10px 0;padding:9px 16px;border:0;border-radius:10px;font:700 16px system-ui;background:#254aac;color:white;text-decoration:none;cursor:pointer}
+#request{min-height:100px;direction:rtl;font:inherit}
+iframe{width:100%;height:480px;border:1px solid #abaec9;border-radius:12px}details{margin:18px 0}summary{cursor:pointer}
+#feedback-inbox{border:1px solid #bbb3d8;border-radius:16px;padding:13px;margin-bottom:20px}
+#inbox-list{list-style:none;padding:0;display:grid;gap:10px}
+#inbox-list li{padding:10px 13px;border:1px solid #ddd6ef;border-radius:12px}
+#inbox-list p{white-space:pre-wrap;overflow-wrap:anywhere;margin:7px 0 3px}
+</style>
+<main><label>הדף לעריכה <select id="pages">PAGE_OPTIONS</select></label>
+<details open><summary>מוזיקת רקע לכל האתר</summary>
+<p>אם חסרים פרטי שיר, שם הקובץ עשוי להופיע בקרדיט. כל העלאה מתפרסמת מיד ומתווספת לסוף. עד 50 שירים, עד 20 MB לשיר.</p>
+<fieldset id="tracks"><label><input style="width:auto" type="checkbox" id="rights"> יש לי אישור לשתף את השירים באתר ציבורי</label>
+<label>הוספת קובצי MP3 <input id="uploads" type="file" accept=".mp3" multiple disabled></label>
+<button id="mix">ערבוב הסדר</button> <button id="original">חזרה לסדר ההוספה</button>
+<ol id="songs" style="overflow-wrap:anywhere"></ol></fieldset>
+<p id="msg" role="status"></p></details>
+<details open><summary>הדף כפי שהוא מפורסם עכשיו</summary>
+<button id="reloadLive">רענון התצוגה</button> <a id="liveLink" target="_blank">פתיחת הדף בגודל מלא</a>
+<iframe id="live" title="הדף המפורסם"></iframe></details>
+<script>
+(()=>{
+const q=id=>document.getElementById(id),scope=new URL(location).searchParams.get('page')||'object'
+q('pages').value=scope
+q('pages').onchange=e=>location.assign('/manage?page='+e.target.value)
+const path=scope==='home'?'/':isNaN(scope)?'/'+scope:'/games/'+scope
+q('liveLink').href=path
+q('reloadLive').onclick=()=>q('live').src=path
+q('reloadLive').click()
+let rows=[]
+const run=async fn=>{
+ q('tracks').disabled=true
+ try{await fn();q('msg').textContent=rows.length?'הרשימה שמורה באתר':'אין עדיין שירים ברשימה'}
+ catch(e){q('msg').textContent=e.message}
+ finally{q('tracks').disabled=false}
+}
+async function send(method='GET',suffix='',body){
+ const res=await fetch('/api/playlist'+suffix,{method,body,headers:{'X-Playlist':'1'}})
+ const data=await res.json()
+ if(!res.ok)throw Error(data.error||'נסו שוב')
+ rows=data
+ q('songs').replaceChildren()
+ q('mix').disabled=q('original').disabled=rows.length<2
+ rows.forEach((song,i)=>{
+ const li=document.createElement('li'),name=document.createElement('bdi')
+ name.textContent=song.name;li.append(name,' ')
+ function button(title,fn,disabled=false){
+ const b=document.createElement('button');b.textContent=title;b.onclick=fn;b.disabled=disabled;li.append(b,' ')
+ }
+ for(const d of [-1,1])button(d<0?'למעלה':'למטה',()=>{
+ const list=rows.slice();list.splice(i,1);list.splice(i+d,0,song);order(list)
+ },!rows[i+d])
+ button('עריכת קרדיט',()=>{
+ const title=prompt('שם השיר (ריק לזיהוי אוטומטי)',song.title||'')
+ if(title===null)return
+ const artist=prompt('שם האמן (ריק לזיהוי אוטומטי)',song.artist||'')
+ if(artist!==null)run(()=>send('PUT','?id='+song.id,JSON.stringify({title,artist})))
+ })
+ button('הסרה',()=>{if(confirm('להסיר מהאתר את '+song.name+'?'))run(()=>send('DELETE','?id='+song.id))})
+ q('songs').append(li)
+ })
+}
+const order=list=>run(()=>send('PUT','',JSON.stringify(list.map(x=>x.id))))
+q('original').onclick=()=>order(rows.slice().sort((a,b)=>a.order-b.order))
+q('mix').onclick=()=>{
+ const list=rows.slice()
+ for(let i=list.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[list[i],list[j]]=[list[j],list[i]]}
+ if(list.every((x,i)=>x===rows[i]))list.push(list.shift())
+ order(list)
+}
+q('rights').onchange=e=>q('uploads').disabled=!e.target.checked
+q('uploads').onchange=e=>{
+ const files=[...e.target.files];e.target.value=''
+ run(async()=>{for(const file of files){
+ q('msg').textContent='מעלה '+file.name
+ if(file.size>20000000)throw Error(file.name+' גדול מדי')
+ await send('POST','?name='+encodeURIComponent(file.name),file)
+ }})
+}
+run(()=>send())
+})()
+</script>
+
+<a href="/">חזרה לאתר</a>
+<a href="/play">בדיקת משחק יחיד</a>
+<a href="/room">בדיקת מולטיפלייר</a>
+<h1>ניהול האתר</h1>
+<p>מבקרים ייחודיים מאז הפעלת המונה <strong><!-- unique-visits --></strong></p>
+<small>חשבונות מחוברים נספרים לפי חשבון, ואורחים לפי דפדפן.</small>
+<details id="grant-points" <!-- grant-open -->>
+  <summary>הוספת נקודות</summary>
+  <p>היתרה שלי <strong><!-- owner-points --></strong></p>
+  <form method="post" action="/api/wallet">
+    <input type="hidden" name="action" value="grant">
+    <label>שם משתמש (השאר ריק כדי להוסיף לעצמך)<input name="player" maxlength="32"></label>
+    <label>מספר נקודות<input type="text" name="amount" inputmode="numeric" pattern="[1-9][0-9]{0,49}" maxlength="50" required></label>
+    <button>הוסף נקודות</button>
+  </form>
+  <p role="status"><!-- points-result --></p>
+</details>
+<p id="status" role="status"></p>
+<section id="editor" hidden>
+<details id="feedback-inbox" open>
+  <summary>הערות מהשחקנים</summary>
+  <p id="inbox-status" role="status"></p>
+  <button id="inbox-refresh" type="button">רענן הערות</button>
+  <ul id="inbox-list"></ul>
+  <button id="inbox-more" type="button" hidden>הצג הערות ישנות יותר</button>
+</details>
+<label for="request">מה לשנות באתר?</label>
+<textarea id="request" rows="4" placeholder="למשל: שנה את הכותרת ל־״אתגר החפצים!״ וקבע את הטיימר ל־30 שניות"></textarea>
+<button id="apply-request" type="button">החל ופרסם את הבקשה</button>
+<p>אפשר לשנות כותרת, משפט פתיחה, טקסט כפתור ההתחלה, צבע רקע, צבע כפתורים וזמן. הכפתור מפרסם את השינויים באתר מיד.</p>
+<label for="title">כותרת המשחק</label><input id="title">
+<label for="intro">משפט פתיחה</label><input id="intro">
+<label for="start">טקסט כפתור ההתחלה</label><input id="start">
+<details><summary>עריכת קוד הבסיס של הדף</summary><label for="source">קוד HTML, CSS ו־JavaScript</label><textarea id="source" spellcheck="false"></textarea></details>
+<button id="preview" type="button">תצוגת טיוטה ללא תוספות האתר</button>
+<button id="save" type="button">פרסם באתר</button>
+<iframe id="frame" sandbox title="תצוגה מקדימה" hidden></iframe>
+</section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const fields = [['title','#home h1'],['intro','#home p'],['start','#start']];
+let version;
+async function api(action, html, cursor, latest) {
+  const response = await fetch('/api/editor', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({action,html,version,cursor,latest})
+  });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error);
+  return data;
+}
+let inboxCursor, newestFeedback;
+let inboxBusy = false;
+const shownFeedback = new Set();
+async function refreshFeedback(mode = 'reset') {
+  if (inboxBusy) return;
+  inboxBusy = true;
+  const append = mode === 'append';
+  const live = mode === 'live';
+  if (!live) $('inbox-status').textContent = 'טוען הערות…';
+  $('inbox-refresh').disabled = $('inbox-more').disabled = true;
+  try {
+    const data = await api('feedback',undefined,append ? inboxCursor : undefined,live ? newestFeedback : undefined);
+    if (data.unchanged) return;
+    const list = $('inbox-list');
+    if (mode === 'reset') {
+      list.replaceChildren();
+      shownFeedback.clear();
+    }
+    if (!live || list.children.length === 0) inboxCursor = data.cursor;
+    if (!append) newestFeedback = data.newest;
+    const rows = document.createDocumentFragment();
+    for (const {key,name,message,timestamp} of data.records) {
+      if (shownFeedback.has(key)) continue;
+      shownFeedback.add(key);
+      const item = document.createElement('li');
+      const author = document.createElement('strong');
+      const time = document.createElement('small');
+      const note = document.createElement('p');
+      author.textContent = name ? 'כינוי: '+name : 'ללא כינוי';
+      time.textContent = ' · '+new Date(timestamp).toLocaleString('he-IL');
+      note.textContent = message;
+      item.append(author,time,note);
+      rows.append(item);
+    }
+    if (live) list.prepend(rows);
+    else list.append(rows);
+    $('inbox-more').hidden = !inboxCursor;
+    $('inbox-status').textContent = list.children.length ? 'מתעדכן אוטומטית' : 'עדיין אין הערות.';
+  } catch {
+    if (!live) $('inbox-status').textContent = 'לא הצלחנו לטעון את ההערות.';
+  } finally {
+    inboxBusy = false;
+    $('inbox-refresh').disabled = $('inbox-more').disabled = false;
+  }
+}
+$('inbox-refresh').onclick = () => refreshFeedback();
+$('inbox-more').onclick = () => refreshFeedback('append');
+function refreshVisibleInbox() {
+  if (!document.hidden && !$('editor').hidden && $('feedback-inbox').open) refreshFeedback('live');
+}
+setInterval(refreshVisibleInbox,1000);
+document.addEventListener('visibilitychange',refreshVisibleInbox);
+
+const colors = {
+  'תכלת':'#a4e6ff','כחול':'#254aac','ורוד':'#ffc4e1','סגול':'#cdb1f6',
+  'אדום':'#b22d55','ירוק':'#a7ebbf','צהוב':'#ffe18f','לבן':'#fff',
+  'שחור':'#182138','כתום':'#ffb77d'
+};
+function changePage(page, request) {
+  const textRules = [
+    [/^(?:הכותרת|כותרת(?: המשחק| האתר)?|שם המשחק|שם האתר)\s*(?:ל|:)/, '#home h1'],
+    [/^(?:משפט (?:הפתיחה|פתיחה)|תיאור(?: המשחק| האתר)?)\s*(?:ל|:)/, '#home p'],
+    [/^(?:טקסט כפתור ההתחלה|כפתור ההתחלה|כפתור התחל)\s*(?:ל|:)/, '#start']
+  ];
+  const commands = request.trim().split(/\n+|\s+ו(?=(?:שנה|קבע|הפוך|צבע|תשנה|תעשה|שים|תכתוב|כתוב|תחליף|החלף)\s)/).filter(Boolean);
+  if (!commands.length) throw new Error('כתוב מה תרצה לשנות.');
+  for (let command of commands) {
+    command = command.trim().replace(/^(?:בבקשה\s+)?(?:שנה|קבע|הפוך|צבע|תשנה|תעשה|שים|תכתוב|כתוב|תחליף|החלף)\s+(?:את\s+)?/, '');
+    let applied = false;
+    for (const [rule,selector] of textRules) {
+      const prefix = command.match(rule)?.[0];
+      if (!prefix) continue;
+      const element = page.querySelector(selector);
+      const value = command.slice(prefix.length).replace(/^[־–:\s]+/,'').replace(/^[״"“']|[״"”']$/g,'').trim();
+      if (!element || !value) throw new Error('צריך לכתוב את הטקסט החדש אחרי שם החלק.');
+      element.textContent = value;
+      if (selector === '#home h1') page.title = value + ' | Valikor';
+      applied = true;
+      break;
+    }
+    if (applied) continue;
+    const time = command.match(/(?:טיימר|הזמן|זמן(?: הסיבוב)?)\s*(?:ל[־–]?|:)?\s*(\d{1,3})(?:\s*(?:עד|[-–־])\s*(\d{1,3}))?\s*שניות[.!]?$/);
+    if (time) {
+      const min = Number(time[1]), max = Number(time[2] ?? time[1]);
+      const script = Array.from(page.scripts).find(item => /const roundSeconds = \[/.test(item.textContent));
+      if (!script || min < 5 || max > 180 || min > max) throw new Error('בחר מספר או טווח בין 5 ל־180 שניות.');
+      const times = Array.from({length:max-min+1},(_,i)=>min+i);
+      script.textContent = script.textContent
+        .replace(/const roundSeconds = \[[^\]]*\];/, 'const roundSeconds = '+JSON.stringify(times)+';')
+        .replace('const times = roundSeconds.filter(time => time !== seconds);','const times = roundSeconds.length === 1 ? roundSeconds : roundSeconds.filter(time => time !== seconds);');
+      continue;
+    }
+    const theme = command.match(/^(?:צבע\s+)?(הרקע|רקע|הכפתורים|כפתורים)\s*(?:ל[־–]?|ב[־–]?|:)?\s*([א-ת]+|#[0-9a-fA-F]{6})[.!]?$/);
+    if (theme) {
+      const color = colors[theme[2]] || colors[theme[2].replace(/^ו/,'')] || (/^#[0-9a-f]{6}$/i.test(theme[2]) ? theme[2] : null);
+      if (!color) throw new Error('בחר צבע רגיל בעברית או קוד צבע, למשל #a4e6ff.');
+      const background = theme[1].includes('רקע');
+      const id = background ? 'owner-background' : 'owner-buttons';
+      const style = page.getElementById(id) || page.createElement('style');
+      style.id = id;
+      const rgb = color.length === 4 ? color.slice(1).split('').map(x=>x+x) : color.slice(1).match(/../g);
+      const [r,g,b] = rgb.map(value=>parseInt(value,16));
+      const contrast = (r*299+g*587+b*114)/1000 > 145 ? '#152345' : '#fff';
+      style.textContent = background ? 'body{background:'+color+'!important;color:'+contrast+'}' :
+        'body{--owner-control-color:'+color+'}button,.download{background-color:'+color+'}';
+      page.head.append(style);
+      continue;
+    }
+    throw new Error('השינוי הזה עדיין לא נתמך מהטקסט. אפשר להשתמש בעריכה מלאה, או לכתוב שינוי מהרשימה שמעל.');
+  }
+}
+$('apply-request').onclick = async () => {
+  if ($('save').disabled) return;
+  try {
+    const page = new DOMParser().parseFromString($('source').value,'text/html');
+    changePage(page,$('request').value);
+    $('source').value = '<!doctype html>\n'+page.documentElement.outerHTML;
+    syncFields();
+    await $('save').onclick();
+  } catch (error) {
+    $('status').textContent = error.message;
+  }
+};
+function syncFields() {
+  const page = new DOMParser().parseFromString($('source').value,'text/html');
+  for (const [id,selector] of fields) {
+    const element = page.querySelector(selector);
+    $(id).disabled = !element;
+    $(id).value = element?.textContent ?? '';
+  }
+}
+for (const [id,selector] of fields) {
+  $(id).oninput = () => {
+    const page = new DOMParser().parseFromString($('source').value,'text/html');
+    const element = page.querySelector(selector);
+    if (!element) return;
+    element.textContent = $(id).value;
+    if (id === 'title') page.title = $(id).value + ' | Valikor';
+    $('source').value = '<!doctype html>\n' + page.documentElement.outerHTML;
+  };
+}
+$('source').oninput = syncFields;
+async function openEditor() {
+  $('status').textContent = 'טוען…';
+  try {
+    const data = await api('load');
+    version = data.version;
+    $('source').value = data.html;
+    syncFields();
+    $('editor').hidden = false;
+    refreshFeedback();
+    $('status').textContent = '';
+  } catch (error) {
+    $('status').textContent = error.message;
+  }
+}
+$('preview').onclick = () => {
+  const page = new DOMParser().parseFromString($('source').value,'text/html');
+  page.head.append(document.getElementById('site-font').cloneNode(true));
+  $('frame').srcdoc = '<!doctype html>\n'+page.documentElement.outerHTML;
+  $('frame').hidden = false;
+};
+$('save').onclick = async () => {
+  if ($('save').disabled) return;
+  $('save').disabled = $('apply-request').disabled = true;
+  $('status').textContent = 'מפרסם…';
+  try {
+    const data = await api('save',$('source').value); $('reloadLive').click();
+    version = data.version;
+    $('status').textContent = 'פורסם! האתר וההורדה עודכנו באותה כתובת.';
+  } catch (error) { $('status').textContent = error.message; }
+  finally { $('save').disabled = $('apply-request').disabled = false; }
+};
+openEditor();
+</script>
+</html>
