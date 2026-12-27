@@ -1710,7 +1710,10 @@ async function walletApi(request,env,url) {
   if (action === 'redeem') {
     const redeemLimit = await rateLimit(env.BUCKET,'reward-code',clientIp(request),5,10*60*1000);
     if (!redeemLimit.allowed) return tooMany(redeemLimit.retryAfterSeconds);
-    if (!await validRewardCode(data.get('code'),env)) return fail('הקוד שגוי.',400);
+    // An account that already redeemed must not consume/rotate the code.
+    const existingWallet = await readAccountWallet(env.BUCKET,id);
+    if (existingWallet.redeemed) return json({wallet:existingWallet,changed:false});
+    if (!await claimRewardCode(data.get('code'),env)) return fail('הקוד שגוי.',400);
     return updateAccountWallet(env.BUCKET,key,wallet=>{
       if (wallet.redeemed) return false;
       wallet.redeemed = true;
@@ -1970,18 +1973,82 @@ async function rewardCode(request,env,url) {
   if (!rewardLimit.allowed) return tooMany(rewardLimit.retryAfterSeconds);
   const body = await readSmallBody(request,256);
   if (body === null) return fail('קוד לא תקין.',400);
-  return await validRewardCode(new URLSearchParams(body).get('code'),env) ? json({points:100000}) : fail('הקוד שגוי.',400);
+  return await claimRewardCode(new URLSearchParams(body).get('code'),env) ? json({points:100000}) : fail('הקוד שגוי.',400);
 }
 
-// The expected hash lives in the REWARD_CODE_SHA256 environment variable,
-// never in source. Unset or malformed means no code is accepted.
-async function validRewardCode(input,env) {
-  const expected = typeof env?.REWARD_CODE_SHA256 === 'string'
+// Rotating reward code: the initial code is seeded by hash only via the
+// REWARD_CODE_SHA256 environment variable (never in source). After every
+// successful redemption the server generates a fresh code and atomically
+// rotates to it, so each code works exactly once. The current record lives
+// in R2 at points/reward-code as {hash, code, generation, updatedAt}; code
+// holds the plaintext only for system-generated codes (so the owner can see
+// it in /manage) and is null for the initial env-seeded code.
+const rewardRecordKey = 'points/reward-code';
+
+async function currentReward(env) {
+  const entry = env?.BUCKET ? await env.BUCKET.get(rewardRecordKey) : null;
+  const record = entry ? await entry.json().catch(()=>null) : null;
+  if (record && /^[0-9a-f]{64}$/.test(record.hash || '')) {
+    return {record:{
+      hash:record.hash,
+      code:typeof record.code === 'string' ? record.code : null,
+      generation:Number.isInteger(record.generation) ? record.generation : 0,
+      updatedAt:typeof record.updatedAt === 'number' ? record.updatedAt : null
+    },etag:entry.etag};
+  }
+  const seed = typeof env?.REWARD_CODE_SHA256 === 'string'
     ? env.REWARD_CODE_SHA256.trim().toLowerCase() : '';
-  if (!/^[0-9a-f]{64}$/.test(expected)) return false;
-  const code = (input || '').trim().toUpperCase();
+  if (!/^[0-9a-f]{64}$/.test(seed)) return null;
+  return {record:{hash:seed,code:null,generation:0,updatedAt:null},etag:null};
+}
+
+async function writeRewardRotation(env,current) {
+  const code = generateRewardCode();
+  const record = {
+    hash:await sha256Hex(code),
+    code,
+    generation:current.record.generation+1,
+    updatedAt:Date.now()
+  };
+  const onlyIf = current.etag ? {etagMatches:current.etag} : {etagDoesNotMatch:'*'};
+  const stored = await env.BUCKET.put(rewardRecordKey,JSON.stringify(record),{onlyIf});
+  return stored ? record : null;
+}
+
+// Returns true only for the single redemption that wins the atomic
+// rotation; a second attempt with the same code (or a lost race) fails.
+async function claimRewardCode(input,env) {
+  if (!env?.BUCKET) return false;
+  const code = normalizeRewardCode(input);
   if (!code) return false;
-  return timingSafeEqual(await sha256Hex(code),expected);
+  const current = await currentReward(env);
+  if (!current) return false;
+  if (!timingSafeEqual(await sha256Hex(code),current.record.hash)) return false;
+  return Boolean(await writeRewardRotation(env,current));
+}
+
+// Owner-only: see the current code and generate a fresh one on demand.
+async function rewardCodeAdmin(request,env,url) {
+  if (!isOwner(request,env)) return fail('למנהל בלבד.',403);
+  if (url.pathname === '/api/reward-code/current' && request.method === 'GET') {
+    const current = await currentReward(env);
+    if (!current) return fail('קוד הפרס לא הוגדר.',503);
+    const {code,generation,updatedAt} = current.record;
+    return json({code,generation,updatedAt,
+      note:code ? '' : 'הקוד הנוכחי הוא הקוד הראשוני מהגדרות האתר. אחרי המימוש הראשון ייווצר כאן קוד חדש.'});
+  }
+  if (url.pathname === '/api/reward-code/reset' && request.method === 'POST') {
+    if (request.headers.get('Origin') !== url.origin) return fail('הבקשה נדחתה.',403);
+    if (!env?.BUCKET) return fail('האחסון לא זמין כרגע.',503);
+    for (let attempt=0;attempt<8;attempt++) {
+      const current = await currentReward(env);
+      if (!current) return fail('קוד הפרס לא הוגדר.',503);
+      const record = await writeRewardRotation(env,current);
+      if (record) return json({code:record.code,generation:record.generation,updatedAt:record.updatedAt,note:''});
+    }
+    return fail('נסו שוב בעוד רגע.',409);
+  }
+  return fail('הבקשה לא נתמכת.',405);
 }
 
 const hardDetectorClasses = ['toaster','oven','refrigerator','microwave','sink','bench','bicycle',
@@ -2225,6 +2292,7 @@ export default {
       }
       if (url.pathname === '/api/wallet') return await walletApi(request,env,url);
       if (url.pathname === '/api/reward-code') return await rewardCode(request,env,url);
+      if (url.pathname.startsWith('/api/reward-code/')) return await rewardCodeAdmin(request,env,url);
       if (url.pathname === '/account') return await playerAccount(request,env,url);
       if (url.pathname === '/profile') return await playerProfile(request,env,url);
       if (url.pathname === '/api/feedback') return await receiveFeedback(request,env,url);

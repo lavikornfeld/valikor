@@ -55,3 +55,27 @@ export async function rateLimit(bucket, action, subject, limit, windowMs) {
     return {allowed: true, retryAfterSeconds: 0};
   }
 }
+
+// Reward codes are compared after trimming and upper-casing, so players can
+// type them in any case. The initial code is seeded by hash only
+// (REWARD_CODE_SHA256); after each successful redemption the server
+// generates a fresh code with generateRewardCode() and rotates to it.
+export function normalizeRewardCode(input) {
+  return typeof input === 'string' ? input.trim().toUpperCase() : '';
+}
+
+// Unambiguous charset: no 0/O, 1/I/L, so codes survive being read aloud or
+// copied from a screenshot. 31 symbols; bytes >= 248 are rejected to avoid
+// modulo bias (248 = 8 * 31).
+const rewardCodeCharset = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+export function generateRewardCode() {
+  const chars = [];
+  while (chars.length < 12) {
+    for (const byte of crypto.getRandomValues(new Uint8Array(16))) {
+      if (byte >= 248) continue;
+      chars.push(rewardCodeCharset[byte % rewardCodeCharset.length]);
+      if (chars.length === 12) break;
+    }
+  }
+  return 'VALIKOR-' + chars.slice(0, 6).join('') + '-' + chars.slice(6).join('');
+}
