@@ -20,6 +20,9 @@ button:hover,.download:hover{background:#1c3887} button:active,.download:active{
 .secondary{background:#e5efff;color:#1e3773}
 .secondary:hover{background:#d3e4ff}
 #score{font-weight:900;background:#fff;border-radius:100px;padding:7px 14px;display:inline-block;margin:0 0 12px}
+#best-score{font-weight:700;color:#32436b;margin:0 0 12px}
+#best-score:empty{display:none}
+.privacy-note{font-size:.9rem}
 footer{font-size:.85rem} footer a{color:#233b77}
 dialog{width:min(90vw,420px);border:1px solid white;border-radius:22px;padding:20px;color:#172a50;background:#fff9fd}
 dialog::backdrop{background:#20305566}
@@ -44,11 +47,13 @@ video,canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain
 </header>
 <main>
 <div id="score" aria-live="polite">0 נקודות</div>
+<div id="best-score" aria-live="polite"></div>
 <section id="home">
 <div class="hero" aria-hidden="true">🔎</div>
 <h1>תביא את החפץ!</h1>
 <p>מצאת את החפץ? תראה אותו למצלמה לפני שנגמר הזמן!</p>
 <button id="start">התחל</button>
+<p class="privacy-note">🔒 הווידאו מהמצלמה מעובד רק במכשיר שלכם ולא נשלח לשרת.</p>
 <!-- download-slot -->
 </section>
 <section id="round" hidden>
@@ -88,12 +93,17 @@ const roundSeconds = [20,21,22,23,24,25];
 let seconds, score = 0;
 let highScore = 0;
 try { highScore = Math.max(0,Number(localStorage.getItem('tavi-best')) || 0); } catch {}
+function showBestScore() {
+  $('best-score').textContent = highScore > 0 ? 'השיא שלי: ' + highScore : '';
+}
+showBestScore();
 function recordPoint() {
   score += 1;
   $('score').textContent = score === 1 ? 'נקודה אחת' : score + ' נקודות';
   if (score <= highScore) return;
   highScore = score;
   try { localStorage.setItem('tavi-best',String(highScore)); } catch {}
+  showBestScore();
 }
 let audioContext, timerMusic, beat = 0, audioReady = false;
 function readMute(key) {
@@ -397,6 +407,15 @@ for (const id of ['mute-music','mute-effects']) {
   };
 }
 $('home-music').volume = .32;
+let hiddenAt = null;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    if (phase === 'playing') hiddenAt = performance.now();
+  } else if (hiddenAt !== null) {
+    if (phase === 'playing' && Number.isFinite(deadline)) deadline += performance.now() - hiddenAt;
+    hiddenAt = null;
+  }
+});
 window.addEventListener('pagehide', () => {
   audioReady = false;
   document.addEventListener('click',unlockAudio,true);

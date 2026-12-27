@@ -17,12 +17,22 @@ const pairs=[
 ['איזה ריח מזכיר לך קיץ?','איזה ריח מזכיר לך חופש?']
 ];
 async function mystery(request,env,user){
- const B=env.BUCKET,b=await request.json(),{a,t}=b,uuid=()=>crypto.randomUUID(),pick=n=>Math.floor(Math.random()*n),err=e=>json({e});
+ const B=env.BUCKET,uuid=()=>crypto.randomUUID(),pick=n=>Math.floor(Math.random()*n),err=e=>json({e});
+ const rawBody=await readSmallBody(request,700000);
+ if(rawBody===null)return err('הבקשה גדולה מדי');
+ let b;try{b=JSON.parse(rawBody)}catch{return err('רעננו את הדף')}
+ if(!b||typeof b!=='object')return err('רעננו את הדף');
+ const {a,t}=b;
  if(!/^[a-f0-9-]{36}$/.test(t))return err('רעננו את הדף');
  let g=b.g??null
  if(g!==null&&(!Number.isInteger(g)||!catalog[g]))return err('בחרו משחק')
  let code=a==='create'?uuid().slice(0,8):b.code;
  if(!/^[0-9a-f]{8}$/.test(code))return err('בדקו את קוד החדר');
+ if(a==='create'){
+  const createLimit=await rateLimit(B,'mystery-create',user.id,10,60*60*1000);
+  if(!createLimit.allowed)return new Response(JSON.stringify({e:'יותר מדי ניסיונות. נסו שוב בעוד רגע.'}),
+   {status:429,headers:{...headers,'Content-Type':'application/json','Retry-After':String(Math.max(1,createLimit.retryAfterSeconds))}});
+ }
  const prefix='mystery/'+code+'/',key=prefix+'state';
  for(let tries=0;tries<20;tries++){
  let o=await B.get(key),s=o?await o.json():null;

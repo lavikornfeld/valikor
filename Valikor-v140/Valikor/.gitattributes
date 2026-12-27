@@ -1,0 +1,6 @@
+# Heavy binaries belong in Git LFS (or R2 / GitHub Releases) from now on.
+# Existing files are not migrated automatically; see SECURITY.md.
+*.exe filter=lfs diff=lfs merge=lfs -text
+*.zip filter=lfs diff=lfs merge=lfs -text
+*.mp3 filter=lfs diff=lfs merge=lfs -text
+*.ico filter=lfs diff=lfs merge=lfs -text
