@@ -69,6 +69,8 @@ async function roomApi(request,env,url,code) {
   });
   if (!code) {
     if (input.action !== 'create') return fail('הבקשה לא תקינה.',400);
+    const createLimit = await rateLimit(bucket,'room-create',clientIp(request),10,60*60*1000);
+    if (!createLimit.allowed) return tooMany(createLimit.retryAfterSeconds);
     const id = crypto.randomUUID().replaceAll('-','').slice(0,20);
     const member = makeMember();
     const room = {expiresAt:Date.now()+roomLifetime,members:[member],round:1,target:chooseRoomObject(),winner:null,started:false,results:[]};

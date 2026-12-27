@@ -1,8 +1,8 @@
 import {readFile,mkdir,writeFile,cp} from 'node:fs/promises';
 const root = new URL('../',import.meta.url);
 const read = name => readFile(new URL('worker/'+name,root),'utf8');
-const [game,manage,handler,font,logo,windows,mac,fontLicense,roomPage,roomClient,roomServer] = await Promise.all([
-  ...['game.html','manage.html','handler.mjs'].map(read),
+const [game,manage,handler,security,font,logo,windows,mac,fontLicense,roomPage,roomClient,roomServer] = await Promise.all([
+  ...['game.html','manage.html','handler.mjs','security.mjs'].map(read),
   readFile(new URL('worker/Birzia-Black.otf',root)),
   readFile(new URL('worker/logo.png',root)),
   readFile(new URL('worker/TaviEtHaHafetz-Windows.exe',root)),
@@ -19,4 +19,8 @@ const baseObjects = game.match(/const objects = (\[[\s\S]*?\]);/);
 if (!baseObjects) throw new Error("Base game object list is missing");
 const declarations = Object.entries(assets).map(([key,value]) =>
   'const '+key+' = '+JSON.stringify(value)+';').join('\n');
-await writeFile(new URL('dist/server/index.js',root),declarations+'\nconst baseGameObjects = '+baseObjects[1]+';\n'+handler+'\n'+roomServer+'\n'+(await Promise.all(['catalog.js','arc.mjs','mystery.mjs','portal.mjs'].map(read))).join('\n'));
+// security.mjs is a standalone module for tests; in the bundle its helpers
+// are plain declarations placed before handler.mjs so every later file
+// (handler, multiplayer, mystery) can call them at request time.
+const securityCode = security.replace(/^export /gm,'');
+await writeFile(new URL('dist/server/index.js',root),declarations+'\nconst baseGameObjects = '+baseObjects[1]+';\n'+securityCode+'\n'+handler+'\n'+roomServer+'\n'+(await Promise.all(['catalog.js','arc.mjs','mystery.mjs','portal.mjs'].map(read))).join('\n'));

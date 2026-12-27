@@ -8,7 +8,9 @@ function isOwner(request,env) {
 }
 const pageKey = 'game-page.html';
 const maxPageBytes = 300000;
-const headers = {'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'};
+const headers = {'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
+  'Referrer-Policy':'same-origin','X-Frame-Options':'SAMEORIGIN',
+  'Permissions-Policy':'camera=(self), microphone=(self), geolocation=()'};
 const json = (data,status=200) => Response.json(data,{status,headers});
 function applyFont(page) {
   const style = '<style id="site-font">@font-face{font-family:Birzia;src:url(data:font/otf;base64,'+fontData+') format("opentype");font-display:swap}body,body *{font-family:Birzia,system-ui,sans-serif!important}body{-webkit-text-stroke:.35px #000}h1,h2,#clock{-webkit-text-stroke:.85px #000}textarea,input{-webkit-text-stroke:0}@supports (background-clip:text){   body{--split-ink:linear-gradient(to left,#ffb8d9 50%,#a0e5ff 50%)}   #home h1,#home p,#prompt,#notice,#clock{width:fit-content}   #home h1,#home p,#prompt,#notice{margin-inline:auto}   :is(h1,h2,p,label,summary,#clock,#score,footer span,footer a){     background-image:var(--split-ink);background-clip:text;color:transparent;     -webkit-text-stroke:.45px #000   }   :is(h1,h2,#clock){-webkit-text-stroke:.85px #000}   #score{background-color:transparent;background-image:var(--split-ink),linear-gradient(#fff,#fff);background-clip:text,padding-box}   :is(button,.download,main>a){--control-color:#254aac} :is(button,.download,main>a):is(:hover,:not(:hover)){     background-image:var(--split-ink),linear-gradient(var(--owner-control-color,var(--control-color)),var(--owner-control-color,var(--control-color)));     background-clip:text,padding-box;color:transparent;-webkit-text-stroke:.45px #000   }   :is(button,.download,main>a):hover{--control-color:#1c3887}   :is(button,.download).secondary{--control-color:#e5efff}   :is(button,.download).secondary:hover{--control-color:#d3e4ff}   input,textarea{color:#172a50} }</style>';
@@ -1210,6 +1212,13 @@ async function playerAccount(request,env,url) {
     const data = new URLSearchParams(raw);
     const name = (data.get('name') || '').normalize('NFKC').trim();
     const password = data.get('password') || '';
+    const ip = clientIp(request);
+    const accountLimit = await rateLimit(env.BUCKET,'account',ip+'|'+name.toLowerCase(),10,10*60*1000);
+    if (!accountLimit.allowed) return tooMany(accountLimit.retryAfterSeconds);
+    if (creating) {
+      const createLimit = await rateLimit(env.BUCKET,'account-create',ip,5,60*60*1000);
+      if (!createLimit.allowed) return tooMany(createLimit.retryAfterSeconds);
+    }
     if (name.length < 2 || name.length > 32 || !/^[\p{L}\p{N} _.-]+$/u.test(name) ||
         (creating && password.length<8) || !password.length || password.length > 128) {
       message = 'יש להזין שם משתמש של 2 עד 32 תווים וסיסמה של עד 128 תווים.';
@@ -1226,7 +1235,7 @@ async function playerAccount(request,env,url) {
         const entry = await env.BUCKET.get(key);
         account = entry && await entry.json();
         const hash = await playerPassword(password,account?.salt || '00000000000000000000000000000000');
-        if (!account || hash !== account.passwordHash) message = 'שם המשתמש או הסיסמה שגויים.';
+        if (!account || !timingSafeEqual(hash,account.passwordHash)) message = 'שם המשתמש או הסיסמה שגויים.';
       }
       if (!message) {
         const token = hexBytes(crypto.getRandomValues(new Uint8Array(32)));
@@ -1336,6 +1345,8 @@ async function receiveFeedback(request,env,url) {
   if (request.headers.get('Origin') !== url.origin ||
       !request.headers.get('Content-Type')?.startsWith('application/json')) return fail('לא ניתן לשלוח את ההערה.',403);
   if (!env.BUCKET) return fail('לא ניתן לשמור הערות כרגע.',503);
+  const feedbackLimit = await rateLimit(env.BUCKET,'feedback',clientIp(request),5,10*60*1000);
+  if (!feedbackLimit.allowed) return tooMany(feedbackLimit.retryAfterSeconds);
   const body = await readSmallBody(request);
   if (body === null) return fail('ההערה ארוכה מדי.',413);
   let entry;
@@ -1697,7 +1708,9 @@ async function walletApi(request,env,url) {
     return updateAccountWallet(env.BUCKET,key,wallet=>cancelUpgrades(wallet,items,owner,legacyUpgradeStart,action==='cancel-all'));
   }
   if (action === 'redeem') {
-    if (!await validRewardCode(data.get('code'))) return fail('הקוד שגוי.',400);
+    const redeemLimit = await rateLimit(env.BUCKET,'reward-code',clientIp(request),5,10*60*1000);
+    if (!redeemLimit.allowed) return tooMany(redeemLimit.retryAfterSeconds);
+    if (!await validRewardCode(data.get('code'),env)) return fail('הקוד שגוי.',400);
     return updateAccountWallet(env.BUCKET,key,wallet=>{
       if (wallet.redeemed) return false;
       wallet.redeemed = true;
@@ -1705,15 +1718,43 @@ async function walletApi(request,env,url) {
       return true;
     });
   }
+  if (action === 'start-round') {
+    const target = gameObjects.find(item=>item.label===data.get('target'));
+    if (!target) return fail('חפץ לא מוכר.',400);
+    const roundLimit = await rateLimit(env.BUCKET,'start-round',id,30,10*60*1000);
+    if (!roundLimit.allowed) return tooMany(roundLimit.retryAfterSeconds);
+    const roundId = crypto.randomUUID();
+    const startedAt = Date.now();
+    await env.BUCKET.put('points/rounds/'+roundId,JSON.stringify({
+      player:id,target:target.label,startedAt,expiresAt:startedAt+5*60*1000,used:false
+    }),{onlyIf:{etagDoesNotMatch:'*'}});
+    return json({round:roundId});
+  }
   if (action === 'win') {
     const target = gameObjects.find(item=>item.label===data.get('target'));
-    const base = target ? objectDifficulty(target) : (data.get('lightning') === 'true' ? 2 : 1);
+    if (!target) return fail('הסיבוב לא תקין.',400);
+    const roundId = data.get('round') || '';
+    if (!/^[0-9a-f-]{36}$/.test(roundId)) return fail('הסיבוב לא תקין.',400);
+    const roundEntry = await env.BUCKET.get('points/rounds/'+roundId);
+    const round = roundEntry ? await roundEntry.json().catch(()=>null) : null;
+    const wallet = await readAccountWallet(env.BUCKET,id);
+    const now = Date.now();
+    const instantWin = owner || wallet.owned.includes('always-win');
+    if (!round || round.player !== id || round.target !== target.label || round.used ||
+        !(round.expiresAt > now) || (!instantWin && now-round.startedAt < 1000)) {
+      return fail('הסיבוב לא תקין.',400);
+    }
+    if (now-(wallet.lastWin || 0) < 3000) return json({wallet,changed:false});
+    const claimed = await env.BUCKET.put('points/rounds/'+roundId,
+      JSON.stringify({...round,used:true}),{onlyIf:{etagMatches:roundEntry.etag}});
+    if (!claimed) return fail('הסיבוב כבר נוצל.',409);
+    const base = objectDifficulty(target);
     return updateAccountWallet(env.BUCKET,key,wallet=>{
-      const now = Date.now();
-      if (now-(wallet.lastWin || 0) < 3000) return false;
-      const multiplier = Math.max(1,...shopItems.filter(item=>upgradeExpiry(wallet,item,owner,legacyUpgradeStart)>now).map(item=>item.multiplier || 1));
+      const winAt = Date.now();
+      if (winAt-(wallet.lastWin || 0) < 3000) return false;
+      const multiplier = Math.max(1,...shopItems.filter(item=>upgradeExpiry(wallet,item,owner,legacyUpgradeStart)>winAt).map(item=>item.multiplier || 1));
       changeBalance(wallet,base*multiplier);
-      wallet.lastWin = now;
+      wallet.lastWin = winAt;
       return true;
     });
   }
@@ -1735,6 +1776,18 @@ function shopClient(items,initialWallet,owner,legacyStart) {
     if (revision === walletRevision) serverWallet = wallet;
     renderShop();
     return changed;
+  }
+  let roundPromise = null;
+  function beginRound(label) {
+    if (!account) { roundPromise = null; return; }
+    roundPromise = fetch('/api/wallet',{method:'POST',
+      body:new URLSearchParams({action:'start-round',target:label})})
+      .then(async response => {
+        if (!response.ok) return null;
+        const data = await response.json().catch(()=>null);
+        return data?.round || null;
+      })
+      .catch(()=>null);
   }
   const key = 'tavi-shop-v1';
   function readWallet() {
@@ -1897,24 +1950,38 @@ function shopClient(items,initialWallet,owner,legacyStart) {
     autoWin:()=>readWallet().owned.includes('always-win'),
     multiplier:()=>bonus('multiplier',1),
     extraSeconds:()=>bonus('seconds',0),
+    beginRound,
     earn(points,base) {
-      if (account) {syncWallet('win',{target:target.label,lightning:base===2}).catch(()=>{});return;}
+      if (account) {
+        const label = target.label;
+        Promise.resolve(roundPromise)
+          .then(round => syncWallet('win',{target:label,lightning:base===2,round:round || ''}))
+          .catch(()=>{});
+        return;
+      }
       changeWallet(wallet=>{changeBalance(wallet,points);return true;}).then(renderShop).catch(()=>{});
     }
   };
 }
 
-async function rewardCode(request,url) {
+async function rewardCode(request,env,url) {
   if (request.method !== 'POST' || request.headers.get('Origin') !== url.origin) return fail('הבקשה נדחתה.',403);
+  const rewardLimit = await rateLimit(env.BUCKET,'reward-code',clientIp(request),5,10*60*1000);
+  if (!rewardLimit.allowed) return tooMany(rewardLimit.retryAfterSeconds);
   const body = await readSmallBody(request,256);
   if (body === null) return fail('קוד לא תקין.',400);
-  return await validRewardCode(new URLSearchParams(body).get('code')) ? json({points:100000}) : fail('הקוד שגוי.',400);
+  return await validRewardCode(new URLSearchParams(body).get('code'),env) ? json({points:100000}) : fail('הקוד שגוי.',400);
 }
 
-async function validRewardCode(input) {
+// The expected hash lives in the REWARD_CODE_SHA256 environment variable,
+// never in source. Unset or malformed means no code is accepted.
+async function validRewardCode(input,env) {
+  const expected = typeof env?.REWARD_CODE_SHA256 === 'string'
+    ? env.REWARD_CODE_SHA256.trim().toLowerCase() : '';
+  if (!/^[0-9a-f]{64}$/.test(expected)) return false;
   const code = (input || '').trim().toUpperCase();
-  const digest = hexBytes(new Uint8Array(await crypto.subtle.digest('SHA-256',accountEncoder.encode(code))));
-  return digest === 'e3aadd8ba90c0128fbdae28cd38c12115cef73a786c80b27474dd35955b6b94f';
+  if (!code) return false;
+  return timingSafeEqual(await sha256Hex(code),expected);
 }
 
 const hardDetectorClasses = ['toaster','oven','refrigerator','microwave','sink','bench','bicycle',
@@ -2045,7 +2112,7 @@ function addPointShop(page,initialWallet,owner) {
   .replace('score += points;', 'const basePoints = points;\n  points *= pointShop.multiplier();\n  score += points;\n  pointShop.earn(points,basePoints);')
   .replace('if (lightning) seconds = 10;', 'if (lightning) seconds = 10;\n    roundBonusSeconds = pointShop.extraSeconds();\n    seconds += roundBonusSeconds;')
   .replace("קיבלת \${lightning ? '2 נקודות' : 'נקודה אחת'}.","קיבלת \${objectDifficulty(target) * pointShop.multiplier()} נקודות.")
-  .replace('    updateClock(token);','    updateClock(token);\n    if (pointShop.autoWin()) {finish("win");return;}')
+  .replace('    updateClock(token);','    updateClock(token);\n    pointShop.beginRound(target.label);\n    if (pointShop.autoWin()) {finish("win");return;}')
   .replace('function updateClock(token) {',`function updateClock(token) {
   if (token === generation && phase === 'playing' && roundBonusSeconds && performance.now() >= nextPowerCheck) {
     nextPowerCheck = performance.now()+250;
@@ -2081,7 +2148,10 @@ function brandPage(body) {
 const html = (body,extra={}) => new Response(body.includes('<div id=hub>')?body:applyFont(body),{
   headers:{...headers,'Content-Type':'text/html; charset=utf-8',...extra}
 });
-const fail = (error,status) => json({error},status);
+const fail = (error,status,extraHeaders={}) =>
+  Response.json({error},{status,headers:{...headers,...extraHeaders}});
+const tooMany = retryAfterSeconds => fail('יותר מדי ניסיונות. נסו שוב בעוד רגע.',429,
+  {'Retry-After':String(Math.max(1,retryAfterSeconds || 60))});
 const encoder = new TextEncoder();
 
 async function edit(request,env,url) {
@@ -2154,7 +2224,7 @@ export default {
         return new Response(roomClient,{headers:{...headers,'Content-Type':'text/javascript; charset=utf-8'}});
       }
       if (url.pathname === '/api/wallet') return await walletApi(request,env,url);
-      if (url.pathname === '/api/reward-code') return await rewardCode(request,url);
+      if (url.pathname === '/api/reward-code') return await rewardCode(request,env,url);
       if (url.pathname === '/account') return await playerAccount(request,env,url);
       if (url.pathname === '/profile') return await playerProfile(request,env,url);
       if (url.pathname === '/api/feedback') return await receiveFeedback(request,env,url);
@@ -2209,7 +2279,7 @@ export default {
       }
 if(['/extra.webp','/sheet.webp','/lion.webp','/question.webp','/b.otf'].includes(url.pathname)){
  let raw=url.pathname==='/extra.webp'?extraIcons:url.pathname==='/sheet.webp'?sheet:url.pathname==='/lion.webp'?lion:url.pathname==='/b.otf'?fontData:question;
- return new Response(Uint8Array.from(atob(raw),c=>c.charCodeAt(0)),{headers:{'Content-Type':raw===fontData?'font/otf':'image/webp','Cache-Control':'public,max-age=86400'}})
+ return new Response(Uint8Array.from(atob(raw),c=>c.charCodeAt(0)),{headers:{...headers,'Content-Type':raw===fontData?'font/otf':'image/webp','Cache-Control':'public,max-age=86400'}})
 }
 if(url.pathname==='/'||url.pathname==='/different'||/^\/games\/([0-9]|1[0-9]|2[0-7])$/.test(url.pathname))return await portal(request,env,url,ctx,user,ownerAccount);
 if(url.pathname==='/object')url.pathname='/';
