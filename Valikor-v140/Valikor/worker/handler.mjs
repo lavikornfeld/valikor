@@ -2,9 +2,44 @@ const publicUrl = 'https://valikor.com/';
 const noIndex = {'X-Robots-Tag':'noindex'};
 const ownerLink = /<!-- owner-link -->[\s\S]*?<!-- \/owner-link -->/g;
 function isOwner(request,env) {
+  // Plain Cloudflare: signed owner session cookie (verified once per
+  // request in fetch and cached on env). ChatGPT Sites: identity headers.
+  if (env.__ownerSession) return true;
   const email = request.headers.get('oai-authenticated-user-email');
   return Boolean(request.headers.get('oai-authenticated-user-id') && email &&
     env.EDITOR_OWNER_EMAIL && email.toLowerCase() === env.EDITOR_OWNER_EMAIL.toLowerCase());
+}
+
+const ownerLoginPage = error => '<!doctype html><html lang="he" dir="rtl"><meta charset="utf-8">' +
+  '<meta name="viewport" content="width=device-width,initial-scale=1"><title>כניסת מנהל — Valikor</title>' +
+  '<body style="font-family:system-ui,sans-serif;background:#11132d;color:#fff;display:grid;place-items:center;min-height:100vh;margin:0">' +
+  '<form method="post" action="/api/owner-login" style="display:grid;gap:12px;width:min(88vw,320px)">' +
+  '<h1 style="margin:0">כניסת מנהל</h1>' +
+  (error ? '<p style="color:#ffb8d9;margin:0">' + error + '</p>' : '') +
+  '<label>סיסמה<input type="password" name="password" autocomplete="current-password" required ' +
+  'style="display:block;width:100%;margin-top:6px;padding:10px;border-radius:10px;border:0"></label>' +
+  '<button style="padding:12px;border:0;border-radius:10px;background:#8ee8ff;font-weight:700;cursor:pointer">כניסה</button>' +
+  '</form></body></html>';
+
+async function ownerLogin(request,env,url) {
+  if (request.method === 'GET') {
+    if (isOwner(request,env)) return new Response(null,{status:303,headers:{...headers,...noIndex,Location:'/manage'}});
+    return html(ownerLoginPage(''),noIndex);
+  }
+  if (request.method !== 'POST' || request.headers.get('Origin') !== url.origin) return fail('הבקשה נדחתה.',403);
+  if (url.pathname === '/api/owner-logout') {
+    return new Response(null,{status:303,headers:{...headers,...noIndex,Location:'/',
+      'Set-Cookie':ownerCookieName+'=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax'}});
+  }
+  const limit = await rateLimit(env.BUCKET,'owner-login',clientIp(request),5,10*60*1000);
+  if (!limit.allowed) return tooMany(limit.retryAfterSeconds);
+  const raw = await readSmallBody(request,1024);
+  const password = raw === null ? '' : new URLSearchParams(raw).get('password') || '';
+  if (!await checkOwnerPassword(password,env)) {
+    return html(ownerLoginPage('הסיסמה שגויה.'),{...noIndex,'Cache-Control':'no-store'});
+  }
+  return new Response(null,{status:303,headers:{...headers,...noIndex,Location:'/manage',
+    'Set-Cookie':await createOwnerSessionCookie(env)}});
 }
 const pageKey = 'game-page.html';
 const maxPageBytes = 300000;
@@ -2254,15 +2289,24 @@ async function edit(request,env,url) {
 export default {
   async fetch(request,env,ctx) {
     const url = new URL(request.url);
+    // Plain Cloudflare has no R2: fall back to the free D1 database, and
+    // verify the independent owner session cookie once per request.
+    env = resolveBucket(env);
+    if (!isOwner(request,env) && await hasOwnerSession(request,env)) {
+      env = {...env,__ownerSession:true};
+    }
     try {
       if (url.pathname === '/api/maintenance' && request.method === 'GET') {
         return json(await currentMaintenance(env));
       }
       if (url.pathname === '/api/maintenance' && request.method === 'POST') return await finishTesting(request,env,url);
       const path=url.pathname,ownerAccount=isOwner(request,env)
+      if(path==='/owner-login'||path==='/api/owner-login'||path==='/api/owner-logout')return await ownerLogin(request,env,url)
       if(path==='/'&&request.method==='POST')return await playerAccount(request,env,url)
       if(['/account','/profile'].includes(path))return new Response(null,{status:303,headers:{...headers,Location:'/?login'}})
-      if(path==='/manage'&&!ownerAccount)return fail('למנהל בלבד',403)
+      if(path==='/manage'&&!ownerAccount)return env.OWNER_PASSWORD_SHA256
+        ? new Response(null,{status:303,headers:{...headers,...noIndex,Location:'/owner-login'}})
+        : fail('למנהל בלבד',403)
       const restricted=/^\/(object|play|different|games|room|download|api\/(rooms|different|reward-code))(\/|$)/.test(path)
       const user=ownerAccount?{id:'owner',name:'מנהל'}:restricted||path==='/'?await localPlayer(request,env):null
       if(restricted&&!user){

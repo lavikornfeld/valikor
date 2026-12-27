@@ -79,3 +79,49 @@ export function generateRewardCode() {
   }
   return 'VALIKOR-' + chars.slice(0, 6).join('') + '-' + chars.slice(6).join('');
 }
+
+// Independent owner login for plain Cloudflare hosting, where the ChatGPT
+// Sites identity headers do not exist. The password itself is never stored:
+// env OWNER_PASSWORD_SHA256 holds its SHA-256 hex, and the session cookie
+// carries an expiry plus an HMAC keyed by that hash.
+export const ownerCookieName = '__Host-valikor-owner';
+
+function ownerPasswordHash(env) {
+  const hash = typeof env?.OWNER_PASSWORD_SHA256 === 'string'
+    ? env.OWNER_PASSWORD_SHA256.trim().toLowerCase() : '';
+  return /^[0-9a-f]{64}$/.test(hash) ? hash : '';
+}
+
+async function ownerSignature(hash, expiresAt) {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(hash),
+    {name: 'HMAC', hash: 'SHA-256'}, false, ['sign']);
+  const signature = await crypto.subtle.sign('HMAC', key,
+    new TextEncoder().encode('valikor-owner:' + expiresAt));
+  return Array.from(new Uint8Array(signature),
+    byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+export async function checkOwnerPassword(password, env) {
+  const hash = ownerPasswordHash(env);
+  if (!hash || typeof password !== 'string' || !password) return false;
+  return timingSafeEqual(await sha256Hex(password), hash);
+}
+
+export async function createOwnerSessionCookie(env, now = Date.now()) {
+  const hash = ownerPasswordHash(env);
+  if (!hash) return '';
+  const expiresAt = now + 7 * 24 * 60 * 60 * 1000;
+  return ownerCookieName + '=' + expiresAt + '.' + await ownerSignature(hash, expiresAt) +
+    '; Path=/; Max-Age=604800; Secure; HttpOnly; SameSite=Lax';
+}
+
+export async function hasOwnerSession(request, env, now = Date.now()) {
+  const hash = ownerPasswordHash(env);
+  if (!hash) return false;
+  const cookie = request.headers.get('Cookie') || '';
+  const value = cookie.match(new RegExp('(?:^|; *)' + ownerCookieName + '=([^;]+)'))?.[1];
+  const [expiresText, signature] = (value || '').split('.');
+  const expiresAt = Number(expiresText);
+  if (!Number.isFinite(expiresAt) || expiresAt <= now || !signature) return false;
+  return timingSafeEqual(signature, await ownerSignature(hash, expiresAt));
+}

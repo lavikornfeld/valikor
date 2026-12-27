@@ -99,9 +99,21 @@ check('catalog.js should define 28 games, counted ' + gameCount, gameCount === 2
 // 4. security.mjs helpers must stay exported for tests and strippable for
 // the bundle (build.mjs removes the leading `export ` keywords).
 const security = read('security.mjs');
-for (const helper of ['clientIp', 'sha256Hex', 'timingSafeEqual', 'rateLimit', 'normalizeRewardCode', 'generateRewardCode']) {
+for (const helper of ['clientIp', 'sha256Hex', 'timingSafeEqual', 'rateLimit', 'normalizeRewardCode', 'generateRewardCode', 'checkOwnerPassword', 'createOwnerSessionCookie', 'hasOwnerSession']) {
   check('security.mjs is missing export: ' + helper,
     new RegExp('^export (async )?function ' + helper + '\\b', 'm').test(security));
+}
+
+// 5. storage.mjs must keep exporting the D1 shim build.mjs concatenates.
+const storage = read('storage.mjs');
+for (const helper of ['resolveBucket', 'createD1Bucket']) {
+  check('storage.mjs is missing export: ' + helper,
+    new RegExp('^export function ' + helper + '\\b', 'm').test(storage));
+}
+// 6. Plain-Cloudflare config must bind D1 as DB and document the secrets.
+const wrangler = readFileSync(new URL('../wrangler.toml', workerDir), 'utf8');
+for (const anchor of ['binding = "DB"', 'REWARD_CODE_SHA256', 'OWNER_PASSWORD_SHA256', 'EDITOR_OWNER_EMAIL']) {
+  check('wrangler.toml is missing: ' + anchor, wrangler.includes(anchor));
 }
 
 if (failures.length) {

@@ -1,1 +1,1 @@
-{"name":"valikor","private":true,"scripts":{"build":"node worker/build.mjs","check":"node worker/check.mjs","test":"node --test worker/security.test.mjs"},"type":"module"}
+{"name": "valikor", "private": true, "scripts": {"build": "node worker/build.mjs", "check": "node worker/check.mjs", "test": "node --test worker/security.test.mjs worker/d1.test.mjs", "build:plain": "node worker/build.mjs --plain"}, "type": "module"}

@@ -1,0 +1,27 @@
+# Plain Cloudflare Workers deploy (no ChatGPT Sites, no R2, no payment
+# method): storage is the free D1 database bound as DB.
+#
+# One-time setup:
+#   1. Create the database:  wrangler d1 create valikor
+#      and paste the printed database_id below.
+#   2. Set EDITOR_OWNER_EMAIL to the owner's email.
+#   3. Set secrets (never commit their values):
+#        wrangler secret put REWARD_CODE_SHA256
+#        wrangler secret put OWNER_PASSWORD_SHA256
+#      Each value is the lowercase hex SHA-256 of the code/password:
+#        printf %s "the-secret" | sha256sum
+#   4. Build and deploy:
+#        node worker/build.mjs --plain
+#        wrangler deploy
+name = "valikor"
+main = "dist/server/index.js"
+compatibility_date = "2025-06-01"
+workers_dev = true
+
+[vars]
+EDITOR_OWNER_EMAIL = "owner@example.com"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "valikor"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
