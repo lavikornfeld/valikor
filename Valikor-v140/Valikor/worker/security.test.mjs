@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {clientIp, sha256Hex, timingSafeEqual, rateLimit} from './security.mjs';
+import {clientIp, sha256Hex, timingSafeEqual, rateLimit, normalizeRewardCode, generateRewardCode} from './security.mjs';
 
 // In-memory R2 stand-in with the etag / onlyIf semantics the code relies on.
 class MockBucket {
@@ -81,4 +81,23 @@ test('rateLimit fails open without a bucket or on storage errors', async () => {
   assert.equal((await rateLimit(null, 'login', 'x', 1, 1000)).allowed, true);
   const broken = {get: async () => { throw new Error('storage down'); }};
   assert.equal((await rateLimit(broken, 'login', 'x', 1, 1000)).allowed, true);
+});
+
+test('normalizeRewardCode trims and upper-cases', () => {
+  assert.equal(normalizeRewardCode('  valikor by lavi '), 'VALIKOR BY LAVI');
+  assert.equal(normalizeRewardCode(''), '');
+  assert.equal(normalizeRewardCode(null), '');
+  assert.equal(normalizeRewardCode(undefined), '');
+  assert.equal(normalizeRewardCode(42), '');
+});
+
+test('generateRewardCode format, charset and uniqueness', () => {
+  const seen = new Set();
+  for (let i = 0; i < 200; i++) {
+    const code = generateRewardCode();
+    assert.match(code, /^VALIKOR-[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{6}-[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{6}$/);
+    assert.ok(!/[01ILO]/.test(code.slice(8)), 'no ambiguous characters: ' + code);
+    seen.add(code);
+  }
+  assert.equal(seen.size, 200);
 });

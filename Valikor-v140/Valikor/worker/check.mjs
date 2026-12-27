@@ -81,6 +81,15 @@ for (const anchor of hubAnchors) {
   check('hub.html is missing anchor: ' + JSON.stringify(anchor), hub.includes(anchor));
 }
 
+// manage.html anchors: editor transforms plus the reward-code admin section.
+const manage = read('manage.html');
+for (const anchor of ['PAGE_OPTIONS', '<!-- unique-visits -->', '<!-- owner-points -->',
+    '<!-- points-result -->', '<!-- grant-open -->', 'id="reward-code-admin"',
+    'id="reward-current"', 'id="reward-reset"', '/api/reward-code/current',
+    '/api/reward-code/reset']) {
+  check('manage.html is missing anchor: ' + JSON.stringify(anchor), manage.includes(anchor));
+}
+
 // 3. The catalog must keep defining 28 games. Count entries from the text
 // instead of executing the file.
 const catalog = read('catalog.js');
@@ -90,7 +99,7 @@ check('catalog.js should define 28 games, counted ' + gameCount, gameCount === 2
 // 4. security.mjs helpers must stay exported for tests and strippable for
 // the bundle (build.mjs removes the leading `export ` keywords).
 const security = read('security.mjs');
-for (const helper of ['clientIp', 'sha256Hex', 'timingSafeEqual', 'rateLimit']) {
+for (const helper of ['clientIp', 'sha256Hex', 'timingSafeEqual', 'rateLimit', 'normalizeRewardCode', 'generateRewardCode']) {
   check('security.mjs is missing export: ' + helper,
     new RegExp('^export (async )?function ' + helper + '\\b', 'm').test(security));
 }

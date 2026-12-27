@@ -106,6 +106,47 @@ run(()=>send())
   </form>
   <p role="status"><!-- points-result --></p>
 </details>
+<details id="reward-code-admin" open>
+  <summary>קוד הפרס (100,000 נקודות)</summary>
+  <p>הקוד משתנה אוטומטית אחרי כל מימוש מוצלח. הקוד הנוכחי:
+    <strong id="reward-current" dir="ltr">טוען…</strong></p>
+  <p id="reward-note"></p>
+  <button id="reward-reset" type="button">יצירת קוד חדש עכשיו</button>
+  <p id="reward-status" role="status"></p>
+</details>
+<script>
+(()=>{
+const current=document.getElementById('reward-current'),
+  note=document.getElementById('reward-note'),
+  status=document.getElementById('reward-status'),
+  reset=document.getElementById('reward-reset');
+function show(data){
+  current.textContent=data.code||'הקוד הראשוני מהגדרות האתר';
+  note.textContent=data.note||('דור '+data.generation);
+}
+async function load(){
+  try{
+    const res=await fetch('/api/reward-code/current',{cache:'no-store'});
+    const data=await res.json();
+    if(!res.ok)throw Error(data.error||'לא הצלחנו לטעון את הקוד');
+    show(data);
+  }catch(e){current.textContent='לא זמין';status.textContent=e.message}
+}
+reset.onclick=async()=>{
+  if(!confirm('ליצור קוד פרס חדש? הקוד הנוכחי יפסיק לעבוד מיד.'))return;
+  reset.disabled=true;
+  try{
+    const res=await fetch('/api/reward-code/reset',{method:'POST'});
+    const data=await res.json();
+    if(!res.ok)throw Error(data.error||'לא הצלחנו ליצור קוד');
+    show(data);
+    status.textContent='נוצר קוד חדש.';
+  }catch(e){status.textContent=e.message}
+  finally{reset.disabled=false}
+};
+load();
+})()
+</script>
 <p id="status" role="status"></p>
 <section id="editor" hidden>
 <details id="feedback-inbox" open>
