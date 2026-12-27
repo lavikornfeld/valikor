@@ -19,9 +19,9 @@ compatibility_date = "2025-06-01"
 workers_dev = true
 
 [vars]
-EDITOR_OWNER_EMAIL = "owner@example.com"
+EDITOR_OWNER_EMAIL = "lavikornfeld5@gmail.com"
 
 [[d1_databases]]
 binding = "DB"
 database_name = "valikor"
-database_id = "REPLACE_WITH_D1_DATABASE_ID"
+database_id = "99685289-06a1-47fe-9d70-26d369c9f3f2"
