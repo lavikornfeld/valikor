@@ -10,21 +10,43 @@ function isOwner(request,env) {
     env.EDITOR_OWNER_EMAIL && email.toLowerCase() === env.EDITOR_OWNER_EMAIL.toLowerCase());
 }
 
-const ownerLoginPage = error => '<!doctype html><html lang="he" dir="rtl"><meta charset="utf-8">' +
+const ownerPasswordKey = 'owner/password-hash';
+async function storedOwnerHash(env) {
+  try {
+    const entry = env.BUCKET ? await env.BUCKET.get(ownerPasswordKey) : null;
+    return entry ? normalizeOwnerHash(await entry.text()) : '';
+  } catch { return ''; }
+}
+// The env secret wins when set; otherwise the hash saved by first-time
+// setup in storage is the owner password hash.
+async function effectiveOwnerHash(env) {
+  return envOwnerPasswordHash(env) || await storedOwnerHash(env);
+}
+const ownerField = (label,name,type,autocomplete,extra='') =>
+  '<label>' + label + '<input type="' + type + '" name="' + name + '" autocomplete="' + autocomplete +
+  '" required ' + extra + ' style="display:block;width:100%;margin-top:6px;padding:10px;' +
+  'border-radius:10px;border:0;box-sizing:border-box"></label>';
+const ownerLoginPage = (error,setup) => '<!doctype html><html lang="he" dir="rtl"><meta charset="utf-8">' +
   '<meta name="viewport" content="width=device-width,initial-scale=1"><title>כניסת מנהל — Valikor</title>' +
   '<body style="font-family:system-ui,sans-serif;background:#11132d;color:#fff;display:grid;place-items:center;min-height:100vh;margin:0">' +
   '<form method="post" action="/api/owner-login" style="display:grid;gap:12px;width:min(88vw,320px)">' +
-  '<h1 style="margin:0">כניסת מנהל</h1>' +
+  '<h1 style="margin:0">' + (setup ? 'הגדרת סיסמת מנהל' : 'כניסת מנהל') + '</h1>' +
+  (setup ? '<p style="margin:0">זו הכניסה הראשונה: הזן את קוד ההגדרה החד־פעמי ובחר סיסמת מנהל.</p>' : '') +
   (error ? '<p style="color:#ffb8d9;margin:0">' + error + '</p>' : '') +
-  '<label>סיסמה<input type="password" name="password" autocomplete="current-password" required ' +
-  'style="display:block;width:100%;margin-top:6px;padding:10px;border-radius:10px;border:0"></label>' +
-  '<button style="padding:12px;border:0;border-radius:10px;background:#8ee8ff;font-weight:700;cursor:pointer">כניסה</button>' +
+  (setup
+    ? ownerField('קוד הגדרה חד־פעמי','setup_code','text','one-time-code','dir="ltr"') +
+      ownerField('סיסמה חדשה (8 תווים לפחות)','password','password','new-password','minlength="8"') +
+      ownerField('אישור סיסמה','confirm','password','new-password','minlength="8"')
+    : ownerField('סיסמה','password','password','current-password')) +
+  '<button style="padding:12px;border:0;border-radius:10px;background:#8ee8ff;font-weight:700;cursor:pointer">' +
+  (setup ? 'שמירה וכניסה' : 'כניסה') + '</button>' +
   '</form></body></html>';
 
 async function ownerLogin(request,env,url) {
+  const setup = !envOwnerPasswordHash(env) && !await storedOwnerHash(env);
   if (request.method === 'GET') {
     if (isOwner(request,env)) return new Response(null,{status:303,headers:{...headers,...noIndex,Location:'/manage'}});
-    return html(ownerLoginPage(''),noIndex);
+    return html(ownerLoginPage('',setup),{...noIndex,'Cache-Control':'no-store'});
   }
   if (request.method !== 'POST' || request.headers.get('Origin') !== url.origin) return fail('הבקשה נדחתה.',403);
   if (url.pathname === '/api/owner-logout') {
@@ -34,12 +56,28 @@ async function ownerLogin(request,env,url) {
   const limit = await rateLimit(env.BUCKET,'owner-login',clientIp(request),5,10*60*1000);
   if (!limit.allowed) return tooMany(limit.retryAfterSeconds);
   const raw = await readSmallBody(request,1024);
-  const password = raw === null ? '' : new URLSearchParams(raw).get('password') || '';
-  if (!await checkOwnerPassword(password,env)) {
-    return html(ownerLoginPage('הסיסמה שגויה.'),{...noIndex,'Cache-Control':'no-store'});
+  const fields = new URLSearchParams(raw === null ? '' : raw);
+  const password = fields.get('password') || '';
+  const page = error => html(ownerLoginPage(error,setup),{...noIndex,'Cache-Control':'no-store'});
+  if (setup) {
+    if (!await checkOwnerSetupCode(fields.get('setup_code') || '',env)) {
+      return page('קוד ההגדרה שגוי.');
+    }
+    if (password.length < 8) return page('הסיסמה צריכה להיות באורך 8 תווים לפחות.');
+    if (password !== (fields.get('confirm') || '')) return page('הסיסמאות לא תואמות.');
+    if (!env.BUCKET) return page('לא ניתן לשמור כרגע. נסה שוב.');
+    const hash = await sha256Hex(password);
+    // Create-only write: setup works exactly once, even under a race.
+    if (!await env.BUCKET.put(ownerPasswordKey,hash,{onlyIf:{etagDoesNotMatch:'*'}})) {
+      return page('סיסמת המנהל כבר הוגדרה. רענן את העמוד והתחבר.');
+    }
+    return new Response(null,{status:303,headers:{...headers,...noIndex,Location:'/manage',
+      'Set-Cookie':await createOwnerSessionCookieWithHash(hash)}});
   }
+  const hash = await effectiveOwnerHash(env);
+  if (!await checkOwnerPasswordWithHash(password,hash)) return page('הסיסמה שגויה.');
   return new Response(null,{status:303,headers:{...headers,...noIndex,Location:'/manage',
-    'Set-Cookie':await createOwnerSessionCookie(env)}});
+    'Set-Cookie':await createOwnerSessionCookieWithHash(hash)}});
 }
 const pageKey = 'game-page.html';
 const maxPageBytes = 300000;
@@ -1408,7 +1446,7 @@ async function listFeedback(env,cursor,latest) {
 
 const maintenanceActive = true;
 // Set a new estimated end timestamp when enabling maintenance.
-const maintenanceEndsAt = 1796669285000;
+const maintenanceEndsAt = 1798547550000;
 const testingDuration = 120000;
 function maintenanceStatus(now = Date.now()) {
   if (maintenanceActive && now < maintenanceEndsAt) {
@@ -2292,7 +2330,8 @@ export default {
     // Plain Cloudflare has no R2: fall back to the free D1 database, and
     // verify the independent owner session cookie once per request.
     env = resolveBucket(env);
-    if (!isOwner(request,env) && await hasOwnerSession(request,env)) {
+    if (!isOwner(request,env) && (request.headers.get('Cookie') || '').includes(ownerCookieName+'=') &&
+        await hasOwnerSessionWithHash(request,await effectiveOwnerHash(env))) {
       env = {...env,__ownerSession:true};
     }
     try {
@@ -2304,9 +2343,8 @@ export default {
       if(path==='/owner-login'||path==='/api/owner-login'||path==='/api/owner-logout')return await ownerLogin(request,env,url)
       if(path==='/'&&request.method==='POST')return await playerAccount(request,env,url)
       if(['/account','/profile'].includes(path))return new Response(null,{status:303,headers:{...headers,Location:'/?login'}})
-      if(path==='/manage'&&!ownerAccount)return env.OWNER_PASSWORD_SHA256
-        ? new Response(null,{status:303,headers:{...headers,...noIndex,Location:'/owner-login'}})
-        : fail('למנהל בלבד',403)
+      if(path==='/manage'&&!ownerAccount)
+        return new Response(null,{status:303,headers:{...headers,...noIndex,Location:'/owner-login'}})
       const restricted=/^\/(object|play|different|games|room|download|api\/(rooms|different|reward-code))(\/|$)/.test(path)
       const user=ownerAccount?{id:'owner',name:'מנהל'}:restricted||path==='/'?await localPlayer(request,env):null
       if(restricted&&!user){
@@ -2362,10 +2400,7 @@ export default {
           'Content-Disposition':'attachment; filename="'+filename+'"'}});
       }
       if (url.pathname === '/manage') {
-        if (!request.headers.get('oai-authenticated-user-id')) {
-          return new Response(null,{status:302,headers:{...headers,...noIndex,Location:'/signin-with-chatgpt?return_to=%2Fmanage'}});
-        }
-        if (!isOwner(request,env)) return new Response('העורך זמין לבעל האתר בלבד.',{status:403,headers:{...headers,...noIndex}});
+        if (!isOwner(request,env)) return new Response(null,{status:303,headers:{...headers,...noIndex,Location:'/owner-login'}});
         const [visits,wallet] = await Promise.all([uniqueVisitCount(env.BUCKET),
           readAccountWallet(env.BUCKET,'owner').catch(()=>null)]);
         const pointsResult = url.searchParams.get('points');

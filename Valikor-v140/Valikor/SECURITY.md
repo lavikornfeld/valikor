@@ -8,7 +8,8 @@
 | `REWARD_CODE_SHA256` | ה־SHA-256 (באותיות קטנות, hex) של קוד הפרס הראשוני, אחרי חיתוך רווחים והפיכה לאותיות גדולות. אחרי המימוש הראשון הקוד מתחלף אוטומטית (ראו למטה). |
 | `BUCKET` | חיבור R2 לאחסון חשבונות, חיבורים, ארנקים, חדרים ומגבלות קצב (ב־ChatGPT Sites). |
 | `DB` | חיבור D1 (מסד נתונים חינמי של Cloudflare) לאותו אחסון בדיוק, כשאין R2. אם `BUCKET` קיים הוא קודם; אחרת הקוד משתמש ב־`DB` אוטומטית. |
-| `OWNER_PASSWORD_SHA256` | ה־SHA-256 (hex, אותיות קטנות) של סיסמת המנהל לכניסה עצמאית ב־`/owner-login`, כשאין כותרות זהות של ChatGPT Sites. הסיסמה עצמה לא נשמרת בשום מקום. |
+| `OWNER_PASSWORD_SHA256` | ה־SHA-256 (hex, אותיות קטנות) של סיסמת המנהל לכניסה עצמאית ב־`/owner-login`, כשאין כותרות זהות של ChatGPT Sites. הסיסמה עצמה לא נשמרת בשום מקום. אם לא מוגדר, אפשר להגדיר סיסמה בהגדרה ראשונית (ראו `OWNER_SETUP_CODE_SHA256`). |
+| `OWNER_SETUP_CODE_SHA256` | ה־SHA-256 (hex, אותיות קטנות) של קוד הגדרה חד־פעמי (אחרי חיתוך רווחים והפיכה לאותיות גדולות). כשאין `OWNER_PASSWORD_SHA256` ועדיין לא נשמרה סיסמה, `/owner-login` מציג טופס הגדרה: קוד ההגדרה + סיסמה חדשה (8 תווים לפחות). ההאש של הסיסמה נשמר באחסון תחת `owner/password-hash` בכתיבה חד־פעמית (create-only), ואחר כך קוד ההגדרה לא עובד יותר. ניסיונות מוגבלים ל־5 ל־10 דקות לכל IP, כמו כניסת מנהל. |
 
 ### קוד הפרס — חובה להגדיר לפני פריסה
 
@@ -71,7 +72,7 @@ npm test        # בדיקות יחידה לעזרי האבטחה
 1. יוצרים מסד נתונים: `wrangler d1 create valikor` ומדביקים את ה־`database_id` בקובץ.
 2. שמים את מייל הבעלים ב־`EDITOR_OWNER_EMAIL`.
 3. מגדירים סודות (הערכים הם האש SHA-256, לא הטקסט עצמו):
-   `wrangler secret put REWARD_CODE_SHA256` ו־`wrangler secret put OWNER_PASSWORD_SHA256`.
+   `wrangler secret put REWARD_CODE_SHA256`, ובנוסף או `wrangler secret put OWNER_PASSWORD_SHA256` או `wrangler secret put OWNER_SETUP_CODE_SHA256` להגדרה ראשונית של הסיסמה ב־`/owner-login`.
 4. בונים ופורסים: `npm run build:plain` ואז `wrangler deploy`.
 
 טבלת האחסון (`kv`) נוצרת אוטומטית בבקשה הראשונה. כניסת מנהל: `/owner-login`

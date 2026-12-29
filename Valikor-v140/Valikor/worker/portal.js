@@ -9,7 +9,7 @@ if(isHome&&!shell.dataset.user){
  let submit=add(form,'button','כניסה לחשבון'),create=false
  let mode=add(d,'button','יצירת חשבון',()=>{create=!create;form.action='/?mode='+(create?'create':'login');submit.textContent=create?'יצירת חשבון':'כניסה לחשבון';mode.textContent=create?'יש לי חשבון':'יצירת חשבון';pass.autocomplete=create?'new-password':'current-password';pass.minLength=create?8:1;pass.placeholder=create?'סיסמה של 8 תווים לפחות':'סיסמה'})
  add(d,'p',params.get('error')||'כדי לשחק צריך להתחבר. בחרו כינוי בלי פרטים אישיים.')
- add(d,'a','כניסה עם חשבון בעל האתר').href='/signin-with-chatgpt?return_to=%2F'
+ add(d,'a','כניסה עם חשבון בעל האתר').href='/owner-login'
  loginOpen.onclick=()=>d.showModal()
  if(params.has('next'))sessionStorage.destination=params.get('next')+location.hash
  if(params.has('next')||params.has('error')||params.has('login'))d.showModal()

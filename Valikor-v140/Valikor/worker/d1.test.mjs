@@ -192,3 +192,60 @@ test('worker on D1: owner login, reward rotation single-use, wallet win', async 
   const replay = await wallet(alice, {action: 'win', target: 'כף', round: started.round});
   assert.equal(replay.status, 400, 'round token must be single-use');
 });
+
+test('first-time owner setup: one-time code, stored hash, then login', async () => {
+  const worker = await loadWorker();
+  const env = {
+    DB: mockD1(),
+    EDITOR_OWNER_EMAIL: 'owner@example.com',
+    OWNER_SETUP_CODE_SHA256: await sha256Hex('VALIKOR-SETUP-ABC123'),
+    REWARD_CODE_SHA256: await sha256Hex('INITIAL-CODE')
+  };
+  const ctx = {waitUntil() {}};
+  // No env password and nothing stored yet: setup form, not login form.
+  const page = await worker.fetch(request('/owner-login'), env, ctx);
+  assert.equal(page.status, 200);
+  const pageText = await page.text();
+  assert.match(pageText, /הגדרת סיסמת מנהל/);
+  assert.match(pageText, /name="setup_code"/);
+  // /manage sends anonymous visitors to the setup/login page.
+  const manage = await worker.fetch(request('/manage'), env, ctx);
+  assert.equal(manage.status, 303);
+  assert.equal(manage.headers.get('Location'), '/owner-login');
+  // Wrong setup code and short/mismatched passwords are rejected.
+  const attempt = fields => worker.fetch(request('/api/owner-login', form(fields)), env, ctx);
+  assert.match(await (await attempt(
+    {setup_code: 'VALIKOR-SETUP-WRONG1', password: 'owner-pass-1', confirm: 'owner-pass-1'})).text(),
+    /קוד ההגדרה שגוי/);
+  assert.match(await (await attempt(
+    {setup_code: 'valikor-setup-abc123', password: 'short', confirm: 'short'})).text(),
+    /8 תווים לפחות/);
+  assert.match(await (await attempt(
+    {setup_code: 'VALIKOR-SETUP-ABC123', password: 'owner-pass-1', confirm: 'owner-pass-2'})).text(),
+    /לא תואמות/);
+  // Correct code (any case) sets the password and logs the owner in.
+  const setup = await attempt(
+    {setup_code: ' valikor-setup-abc123 ', password: 'owner-pass-1', confirm: 'owner-pass-1'});
+  assert.equal(setup.status, 303);
+  assert.equal(setup.headers.get('Location'), '/manage');
+  const ownerCookie = setup.headers.get('Set-Cookie').split(';')[0];
+  const current = await worker.fetch(
+    request('/api/reward-code/current', {headers: {Cookie: ownerCookie}}), env, ctx);
+  assert.equal(current.status, 200);
+  // Setup is over: the page is a plain login form and the code is dead.
+  const after = await (await worker.fetch(request('/owner-login'), env, ctx)).text();
+  assert.doesNotMatch(after, /name="setup_code"/);
+  assert.match(await (await attempt(
+    {setup_code: 'VALIKOR-SETUP-ABC123', password: 'other-pass-9', confirm: 'other-pass-9'})).text(),
+    /הסיסמה שגויה/);
+  // The chosen password now logs in through the stored hash.
+  // Fresh IP: the five setup/login attempts above used up this IP's quota.
+  const login = await worker.fetch(request('/api/owner-login',
+    {...form({password: 'owner-pass-1'}), headers: {
+      'Content-Type': 'application/x-www-form-urlencoded', 'CF-Connecting-IP': '5.6.7.8'}}), env, ctx);
+  assert.equal(login.status, 303);
+  const loginCookie = login.headers.get('Set-Cookie').split(';')[0];
+  const current2 = await worker.fetch(
+    request('/api/reward-code/current', {headers: {Cookie: loginCookie}}), env, ctx);
+  assert.equal(current2.status, 200);
+});

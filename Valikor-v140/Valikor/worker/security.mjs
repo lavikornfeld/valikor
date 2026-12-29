@@ -83,13 +83,25 @@ export function generateRewardCode() {
 // Independent owner login for plain Cloudflare hosting, where the ChatGPT
 // Sites identity headers do not exist. The password itself is never stored:
 // env OWNER_PASSWORD_SHA256 holds its SHA-256 hex, and the session cookie
-// carries an expiry plus an HMAC keyed by that hash.
+// carries an expiry plus an HMAC keyed by that hash. When the env secret is
+// unset, first-time setup (guarded by the one-time OWNER_SETUP_CODE_SHA256
+// secret) stores the hash in site storage instead; the *WithHash helpers
+// below work against whichever hash is in effect.
 export const ownerCookieName = '__Host-valikor-owner';
 
-function ownerPasswordHash(env) {
-  const hash = typeof env?.OWNER_PASSWORD_SHA256 === 'string'
-    ? env.OWNER_PASSWORD_SHA256.trim().toLowerCase() : '';
+export function normalizeOwnerHash(value) {
+  const hash = typeof value === 'string' ? value.trim().toLowerCase() : '';
   return /^[0-9a-f]{64}$/.test(hash) ? hash : '';
+}
+
+export function envOwnerPasswordHash(env) {
+  return normalizeOwnerHash(env?.OWNER_PASSWORD_SHA256);
+}
+
+export async function checkOwnerSetupCode(code, env) {
+  const hash = normalizeOwnerHash(env?.OWNER_SETUP_CODE_SHA256);
+  if (!hash || typeof code !== 'string' || !code.trim()) return false;
+  return timingSafeEqual(await sha256Hex(code.trim().toUpperCase()), hash);
 }
 
 async function ownerSignature(hash, expiresAt) {
@@ -101,22 +113,30 @@ async function ownerSignature(hash, expiresAt) {
     byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
-export async function checkOwnerPassword(password, env) {
-  const hash = ownerPasswordHash(env);
+export async function checkOwnerPasswordWithHash(password, hash) {
+  hash = normalizeOwnerHash(hash);
   if (!hash || typeof password !== 'string' || !password) return false;
   return timingSafeEqual(await sha256Hex(password), hash);
 }
 
-export async function createOwnerSessionCookie(env, now = Date.now()) {
-  const hash = ownerPasswordHash(env);
+export async function checkOwnerPassword(password, env) {
+  return checkOwnerPasswordWithHash(password, envOwnerPasswordHash(env));
+}
+
+export async function createOwnerSessionCookieWithHash(hash, now = Date.now()) {
+  hash = normalizeOwnerHash(hash);
   if (!hash) return '';
   const expiresAt = now + 7 * 24 * 60 * 60 * 1000;
   return ownerCookieName + '=' + expiresAt + '.' + await ownerSignature(hash, expiresAt) +
     '; Path=/; Max-Age=604800; Secure; HttpOnly; SameSite=Lax';
 }
 
-export async function hasOwnerSession(request, env, now = Date.now()) {
-  const hash = ownerPasswordHash(env);
+export async function createOwnerSessionCookie(env, now = Date.now()) {
+  return createOwnerSessionCookieWithHash(envOwnerPasswordHash(env), now);
+}
+
+export async function hasOwnerSessionWithHash(request, hash, now = Date.now()) {
+  hash = normalizeOwnerHash(hash);
   if (!hash) return false;
   const cookie = request.headers.get('Cookie') || '';
   const value = cookie.match(new RegExp('(?:^|; *)' + ownerCookieName + '=([^;]+)'))?.[1];
@@ -124,4 +144,8 @@ export async function hasOwnerSession(request, env, now = Date.now()) {
   const expiresAt = Number(expiresText);
   if (!Number.isFinite(expiresAt) || expiresAt <= now || !signature) return false;
   return timingSafeEqual(signature, await ownerSignature(hash, expiresAt));
+}
+
+export async function hasOwnerSession(request, env, now = Date.now()) {
+  return hasOwnerSessionWithHash(request, envOwnerPasswordHash(env), now);
 }

@@ -99,7 +99,9 @@ check('catalog.js should define 28 games, counted ' + gameCount, gameCount === 2
 // 4. security.mjs helpers must stay exported for tests and strippable for
 // the bundle (build.mjs removes the leading `export ` keywords).
 const security = read('security.mjs');
-for (const helper of ['clientIp', 'sha256Hex', 'timingSafeEqual', 'rateLimit', 'normalizeRewardCode', 'generateRewardCode', 'checkOwnerPassword', 'createOwnerSessionCookie', 'hasOwnerSession']) {
+for (const helper of ['clientIp', 'sha256Hex', 'timingSafeEqual', 'rateLimit', 'normalizeRewardCode', 'generateRewardCode', 'checkOwnerPassword', 'createOwnerSessionCookie', 'hasOwnerSession',
+    'normalizeOwnerHash', 'envOwnerPasswordHash', 'checkOwnerSetupCode',
+    'checkOwnerPasswordWithHash', 'createOwnerSessionCookieWithHash', 'hasOwnerSessionWithHash']) {
   check('security.mjs is missing export: ' + helper,
     new RegExp('^export (async )?function ' + helper + '\\b', 'm').test(security));
 }
@@ -112,7 +114,7 @@ for (const helper of ['resolveBucket', 'createD1Bucket']) {
 }
 // 6. Plain-Cloudflare config must bind D1 as DB and document the secrets.
 const wrangler = readFileSync(new URL('../wrangler.toml', workerDir), 'utf8');
-for (const anchor of ['binding = "DB"', 'REWARD_CODE_SHA256', 'OWNER_PASSWORD_SHA256', 'EDITOR_OWNER_EMAIL']) {
+for (const anchor of ['binding = "DB"', 'REWARD_CODE_SHA256', 'OWNER_PASSWORD_SHA256', 'OWNER_SETUP_CODE_SHA256', 'EDITOR_OWNER_EMAIL']) {
   check('wrangler.toml is missing: ' + anchor, wrangler.includes(anchor));
 }
 
