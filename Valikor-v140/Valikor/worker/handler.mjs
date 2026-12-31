@@ -1446,7 +1446,7 @@ async function listFeedback(env,cursor,latest) {
 
 const maintenanceActive = true;
 // Set a new estimated end timestamp when enabling maintenance.
-const maintenanceEndsAt = 1798547550000;
+const maintenanceEndsAt = 1798744939152;
 const testingDuration = 120000;
 function maintenanceStatus(now = Date.now()) {
   if (maintenanceActive && now < maintenanceEndsAt) {
