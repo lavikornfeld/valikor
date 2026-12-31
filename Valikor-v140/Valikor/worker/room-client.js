@@ -200,7 +200,7 @@ async function join(name) {
   if ($('join').disabled) return;
   $('join').disabled=true;
   try {
-    const data=await api(code?'join':'create',{name});
+    const data=await api(code?'join':'create',{name,open:!!window.__valikorOpen});
     code=data.code || code;
     member=data.member;
     closed=false;

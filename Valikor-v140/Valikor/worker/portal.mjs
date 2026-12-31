@@ -39,7 +39,7 @@ async function portal(request,env,url,ctx,user,owner){
  let admin=owner?'<a href="/manage?page='+scope+'">שינוי האתר</a>':''
  let controls='<div id="portal" data-user="'+(user?'yes':'')+'" data-owner="'+(owner?'yes':'')+'" data-goal="'+(home?'':challenges[scope==='different'?28:+scope])+'">'+account+admin+(user?'<button id="shopOpen">'+(home?'הארנק שלי':'חנות כוחות')+' ◆ <span id="coins">…</span></button>':'')+'</div>'
  if(home)page=homeSEO(page)
- page=page.replace('</head>','<script defer src="/radio.js"></script></head>').replace(/<header\b/i,()=>controls+'<header')
+ page=page.replace('</head>','<script defer src="/radio.js"></script><script defer src="/teleport.js"></script></head>').replace(/<header\b/i,()=>controls+'<header')
  return new Response(addMaintenanceScreen(page,owner,await currentMaintenance(env)),{headers:{...headers,'Content-Type':'text/html;charset=utf-8',...await visitHeaders(request,env,ctx)}})
 }
 

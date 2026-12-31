@@ -1446,7 +1446,7 @@ async function listFeedback(env,cursor,latest) {
 
 const maintenanceActive = true;
 // Set a new estimated end timestamp when enabling maintenance.
-const maintenanceEndsAt = 1798744939152;
+const maintenanceEndsAt = 1798746120134;
 const testingDuration = 120000;
 function maintenanceStatus(now = Date.now()) {
   if (maintenanceActive && now < maintenanceEndsAt) {
@@ -2345,7 +2345,7 @@ export default {
       if(['/account','/profile'].includes(path))return new Response(null,{status:303,headers:{...headers,Location:'/?login'}})
       if(path==='/manage'&&!ownerAccount)
         return new Response(null,{status:303,headers:{...headers,...noIndex,Location:'/owner-login'}})
-      const restricted=/^\/(object|play|different|games|room|download|api\/(rooms|different|reward-code))(\/|$)/.test(path)
+      const restricted=/^\/(object|play|different|games|room|download|api\/(rooms|different|reward-code|teleport))(\/|$)/.test(path)
       const user=ownerAccount?{id:'owner',name:'מנהל'}:restricted||path==='/'?await localPlayer(request,env):null
       if(restricted&&!user){
         if(path.startsWith('/api/'))return fail('יש להתחבר בדף הבית',401)
@@ -2359,6 +2359,7 @@ export default {
       }
       if(path==='/api/playlist')return await playlistAPI(request,env,url,ownerAccount)
       if(path==='/radio.js')return new Response(musicClient,{headers:{...headers,'Content-Type':'text/javascript; charset=utf-8'}})
+      if(path==='/teleport.js')return new Response(teleportClient,{headers:{...headers,'Content-Type':'text/javascript; charset=utf-8'}})
       const roomEndpoint = url.pathname.match(/^\/api\/rooms(?:\/([0-9a-f]{20}))?$/);
       if (roomEndpoint) return await roomApi(request,env,url,roomEndpoint[1]);
       if (request.method === 'GET' && /^\/room(?:\/[0-9a-f]{20})?$/.test(url.pathname)) {
@@ -2367,7 +2368,7 @@ export default {
         const canTroll = owner || Boolean(player && (await readAccountWallet(env.BUCKET,player.id)).owned.includes('multiplayer-troll'));
         const page = roomPage.replace('<!-- owner-troll -->',canTroll
           ? '<button id="troll-win" type="button">😈 ניצחון טרול</button>' : '');
-        return html(addMaintenanceScreen(page.replace("</body>",'<script defer src="/radio.js"></script><style>'+objectCSS+'</style></body>'),owner,await currentMaintenance(env)),{...noIndex,'Referrer-Policy':'same-origin',...await visitHeaders(request,env,ctx)});
+        return html(addMaintenanceScreen(page.replace("</body>",'<script defer src="/radio.js"></script><script defer src="/teleport.js"></script><style>'+objectCSS+'</style></body>'),owner,await currentMaintenance(env)),{...noIndex,'Referrer-Policy':'same-origin',...await visitHeaders(request,env,ctx)});
       }
       if (request.method === 'GET' && url.pathname === '/room-client.js') {
         return new Response(roomClient,{headers:{...headers,'Content-Type':'text/javascript; charset=utf-8'}});
@@ -2383,6 +2384,10 @@ export default {
  if((await currentMaintenance(env)).active&&!isOwner(request,env))return json({e:'האתר בעדכון'});
  if(request.headers.get('Origin')!==url.origin)return fail('הבקשה נדחתה',403)
  return await mystery(request,env,user);
+}
+      if(url.pathname==='/api/teleport' && request.method==='POST'){
+ if((await currentMaintenance(env)).active&&!isOwner(request,env))return json({e:'האתר בעדכון'});
+ return await teleport(request,env,user);
 }
       if (request.method !== 'GET') return new Response(null,{status:405,headers});
       const windowsPath = '/download/TaviEtHaHafetz-Windows.exe';
@@ -2462,7 +2467,7 @@ if (url.pathname === '/favicon.png') {
         const homeWithActions = addFeedback(addMemberLink(homeWithBalance,request,env),await memberName(request,env),walletId === 'owner');
         const withMultiplayer = homeWithActions.replace(/(<div class="home-actions">[\s\S]*?<\/div>)/,
           '$1<a class="download secondary" href="/room" target="_blank" rel="noopener">מולטיפלייר</a>');
-        return html(addMaintenanceScreen(withMultiplayer.replace("if (!audioReady || $('mute-music').checked) return;", "return;").replace("</body>" ,'<script defer src="/radio.js"></script><style>'+objectCSS+'</style></body>'),isOwner(request,env),await currentMaintenance(env)),{...(url.pathname === '/play' ? noIndex : {}),...await visitHeaders(request,env,ctx)});
+        return html(addMaintenanceScreen(withMultiplayer.replace("if (!audioReady || $('mute-music').checked) return;", "return;").replace("</body>" ,'<script defer src="/radio.js"></script><script defer src="/teleport.js"></script><style>'+objectCSS+'</style></body>'),isOwner(request,env),await currentMaintenance(env)),{...(url.pathname === '/play' ? noIndex : {}),...await visitHeaders(request,env,ctx)});
       }
       const download = brandPage(page).replace(/<!-- (owner-link|windows-link) -->[\s\S]*?<!-- \/\1 -->/g,'');
       return html(download,{...noIndex,'Content-Disposition':'attachment; filename="tavi-et-hahafetz.html"'});

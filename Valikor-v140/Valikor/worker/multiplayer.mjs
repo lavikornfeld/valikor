@@ -22,7 +22,7 @@ function recordRoomWin(room,member,troll=false) {
   room.winner = {id:member.id,name:member.name,troll};
 }
 function publicRoom(room) {
-  return {host:room.members[0]?.id,round:room.round,target:room.started ? room.target : null,winner:room.winner,started:room.started,results:room.results,
+  return {open:room.open===true,host:room.members[0]?.id,round:room.round,target:room.started ? room.target : null,winner:room.winner,started:room.started,results:room.results,
     members:room.members.map(({id,name,ready})=>({id,name,ready:Boolean(ready)}))};
 }
 
@@ -73,7 +73,7 @@ async function roomApi(request,env,url,code) {
     if (!createLimit.allowed) return tooMany(createLimit.retryAfterSeconds);
     const id = crypto.randomUUID().replaceAll('-','').slice(0,20);
     const member = makeMember();
-    const room = {expiresAt:Date.now()+roomLifetime,members:[member],round:1,target:chooseRoomObject(),winner:null,started:false,results:[]};
+    const room = {expiresAt:Date.now()+roomLifetime,members:[member],round:1,target:chooseRoomObject(),winner:null,started:false,results:[],open:input.open===true};
     if (!await bucket.put('room/'+id,JSON.stringify(room),{onlyIf:{etagDoesNotMatch:'*'}})) return fail('נסה לפתוח חדר שוב.',409);
     return json({code:id,member:{id:member.id,secret:member.secret},room:publicRoom(room)},201);
   }

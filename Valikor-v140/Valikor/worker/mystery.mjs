@@ -36,7 +36,7 @@ async function mystery(request,env,user){
  const prefix='mystery/'+code+'/',key=prefix+'state';
  for(let tries=0;tries<20;tries++){
  let o=await B.get(key),s=o?await o.json():null;
- if(a==='create'&&!s)s={g,p:[],phase:0,r:0,bag:[],exp:Date.now()+14400000};
+ if(a==='create'&&!s)s={g,p:[],phase:0,r:0,bag:[],exp:Date.now()+14400000,open:b.open===true};
  else if(!s||(s.g??null)!==g||s.exp<Date.now()||a==='create')return err('החדר סגור או שהקוד שגוי');
  let expiry=s.exp,prior=s.r,priorPhase=s.phase;let P=s.p,m=P.find(p=>p.t===t),host=m&&m===P[0],write=true;
  if(m&&m.uid!==user.id)return err('החלפתם חשבון. פתחו חדר חדש')
@@ -102,7 +102,7 @@ async function mystery(request,env,user){
  await Promise.all((await B.list({prefix:prefix+m.id+'/',limit:20})).objects.map(async f=>{
  let msg=await B.get(f.key);if(msg){signals.push(await msg.json());await B.delete(f.key)}
  }))}
- return json({z:g===null?null:view(s,m),now:Date.now(),rounds:s.rounds,signals,code,id:m.id,r:s.r,phase:s.phase,odd:s.phase===3?s.odd:null,p:P.map(p=>({id:p.id,epoch:p.epoch,name:p.name,score:p.score,q:s.phase&&(p===m||s.phase===3)?p.q:null,ans:s.phase>=2?p.ans:!!p.ans,vote:s.phase===3?p.vote:!!p.vote}))});
+ return json({open:!!s.open,z:g===null?null:view(s,m),now:Date.now(),rounds:s.rounds,signals,code,id:m.id,r:s.r,phase:s.phase,odd:s.phase===3?s.odd:null,p:P.map(p=>({id:p.id,epoch:p.epoch,name:p.name,score:p.score,q:s.phase&&(p===m||s.phase===3)?p.q:null,ans:s.phase>=2?p.ans:!!p.ans,vote:s.phase===3?p.vote:!!p.vote}))});
  }
  return err('נסו שוב');
 }

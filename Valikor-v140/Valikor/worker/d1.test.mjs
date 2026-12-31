@@ -45,14 +45,14 @@ async function loadWorker() {
   const baseObjects = game.match(/const objects = (\[[\s\S]*?\]);/)[1];
   const assets = ['musicClient','objectCSS','extraIcons','sheet','hubPage','lion','question',
     'gamePage','managePage','fontData','logoData','windowsData','macData','fontLicense',
-    'roomPage','roomClient'];
+    'roomPage','roomClient','teleportClient'];
   const declarations = assets.map(name =>
-    'const ' + name + ' = ' + JSON.stringify(name === 'hubPage' ? read('hub.html') : '') + ';').join('\n');
+    'const ' + name + ' = ' + JSON.stringify(name === 'hubPage' ? read('hub.html') : name === 'teleportClient' ? read('teleport.js') : '') + ';').join('\n');
   const strip = code => code.replace(/^export /gm, '');
   const bundle = declarations + '\nconst baseGameObjects = ' + baseObjects + ';\n' +
     strip(read('security.mjs')) + '\n' + strip(read('storage.mjs')) + '\n' +
-    read('handler.mjs') + '\n' + read('multiplayer.mjs') + '\n' +
-    ['catalog.js','arc.mjs','mystery.mjs','portal.mjs'].map(read).join('\n');
+    read('handler.mjs').replace(/const maintenanceEndsAt = \d+/, 'const maintenanceEndsAt = 0') + '\n' + read('multiplayer.mjs') + '\n' +
+    ['catalog.js','arc.mjs','mystery.mjs','teleport.mjs','portal.mjs'].map(read).join('\n');
   const module = await import('data:text/javascript;base64,' +
     Buffer.from(bundle).toString('base64'));
   return module.default;
@@ -248,4 +248,80 @@ test('first-time owner setup: one-time code, stored hash, then login', async () 
   const current2 = await worker.fetch(
     request('/api/reward-code/current', {headers: {Cookie: loginCookie}}), env, ctx);
   assert.equal(current2.status, 200);
+});
+
+test('teleport: fullest open room only, private rooms stay private', async () => {
+  const worker = await loadWorker();
+  const env = {DB: mockD1(), EDITOR_OWNER_EMAIL: 'owner@example.com',
+    REWARD_CODE_SHA256: await sha256Hex('INITIAL-CODE')};
+  const ctx = {waitUntil() {}};
+  let ip = 0;
+  const signup = async name => {
+    const response = await worker.fetch(request('/?mode=create', {
+      ...form({name, password: 'player-pass'}),
+      headers: {'Content-Type': 'application/x-www-form-urlencoded',
+        'CF-Connecting-IP': '10.0.0.' + (++ip)}
+    }), env, ctx);
+    assert.equal(response.status, 303, name + ' signup');
+    return response.headers.get('Set-Cookie').split(';')[0];
+  };
+  const post = (path, cookie, body) => worker.fetch(request(path, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json', ...(cookie ? {Cookie: cookie} : {})},
+    body: JSON.stringify(body)
+  }), env, ctx).then(r => r.json());
+  const [alice, bob, carol, dave, erin, frank] =
+    await Promise.all(['alice', 'bob', 'carol', 'dave', 'erin', 'frank'].map(signup));
+
+  // Game 1 rooms: alice open (1 player), bob open + carol (2), dave private
+  // + erin + frank (3, but private, so teleport must never land there).
+  const room = (cookie, name, open) =>
+    post('/api/different', cookie, {a: 'create', t: crypto.randomUUID(), g: 1, name, open});
+  const joinRoom = (cookie, name, code) =>
+    post('/api/different', cookie, {a: 'join', t: crypto.randomUUID(), g: 1, name, code});
+  const aliceRoom = await room(alice, 'alice', true);
+  const bobRoom = await room(bob, 'bob', true);
+  assert.equal(bobRoom.open, true);
+  await joinRoom(carol, 'carol', bobRoom.code);
+  const daveRoom = await room(dave, 'dave', false);
+  assert.equal(daveRoom.open, false);
+  await joinRoom(erin, 'erin', daveRoom.code);
+  await joinRoom(frank, 'frank', daveRoom.code);
+
+  const teleport = (cookie, body) => post('/api/teleport', cookie, body);
+  const landed = await teleport(alice, {g: 1});
+  assert.equal(landed.code, bobRoom.code, 'fullest open room wins over a fuller private room');
+  assert.equal(landed.players, 2);
+  // Switching excludes the current room; nothing else open for alice.
+  const switched = await teleport(alice, {g: 1, exclude: bobRoom.code});
+  assert.match(switched.e, /אין כרגע חדר פתוח/);
+  // A game with no open rooms, and anonymous teleport, are refused.
+  assert.match((await teleport(alice, {g: 2})).e, /אין כרגע חדר פתוח/);
+  const anonymous = await worker.fetch(request('/api/teleport', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({g: 1})
+  }), env, ctx);
+  assert.equal(anonymous.status, 401);
+
+  // Object multiplayer rooms follow the same rule.
+  const objectRoom = await post('/api/rooms', bob, {action: 'create', name: 'bob', open: true});
+  assert.equal(objectRoom.room.open, true);
+  await post('/api/rooms/' + objectRoom.code, carol, {action: 'join', name: 'carol'});
+  const privateObject = await post('/api/rooms', dave, {action: 'create', name: 'dave'});
+  assert.equal(privateObject.room.open, false);
+  await post('/api/rooms/' + privateObject.code, erin, {action: 'join', name: 'erin'});
+  await post('/api/rooms/' + privateObject.code, frank, {action: 'join', name: 'frank'});
+  const objectLanded = await teleport(alice, {g: 'object'});
+  assert.equal(objectLanded.code, objectRoom.code);
+  assert.equal(objectLanded.players, 2);
+
+  // The client script carries the exact buttons and is loaded on the home page.
+  const client = await (await worker.fetch(request('/teleport.js'), env, ctx)).text();
+  for (const label of ['בחירת משחק אקראי', 'כמה אנשים?', 'לבד', 'עם שני חברים',
+      'עם שלושה חברים או יותר', 'להשתגר לחדר רנדומלי!', 'להחליף חדר',
+      'לאפשר שיכנסו לי למשחק', 'לא לאפשר שיכנסו לי למשחק']) {
+    assert.ok(client.includes(label), 'teleport.js is missing: ' + label);
+  }
+  const home = await (await worker.fetch(request('/'), env, ctx)).text();
+  assert.ok(home.includes('/teleport.js'), 'home page loads the teleport UI');
 });
