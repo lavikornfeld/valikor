@@ -8,6 +8,7 @@
 #   3. Set secrets (never commit their values):
 #        wrangler secret put REWARD_CODE_SHA256
 #        wrangler secret put OWNER_PASSWORD_SHA256
+#        (or OWNER_SETUP_CODE_SHA256 for first-time setup at /owner-login)
 #      Each value is the lowercase hex SHA-256 of the code/password:
 #        printf %s "the-secret" | sha256sum
 #   4. Build and deploy:
