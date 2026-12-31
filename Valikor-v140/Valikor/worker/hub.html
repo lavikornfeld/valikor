@@ -19,7 +19,7 @@ if(location.pathname==='/different'){
 }
 let epoch=crypto.randomUUID();let t=sessionStorage.secret ||= crypto.randomUUID(),code='',state,stamp='',peers={},local=new MediaStream(),queue=Promise.resolve()
 keyBox.value=location.hash.slice(1); nick.value=sessionStorage.nick||''
-function enter(a){if(!nick.value.trim())return nick.focus();sessionStorage.nick=nick.value;act(a,{code:keyBox.value.trim().toLowerCase(),name:nick.value})}
+function enter(a){if(!nick.value.trim())return nick.focus();sessionStorage.nick=nick.value;act(a,{code:keyBox.value.trim().toLowerCase(),name:nick.value,open:!!window.__valikorOpen})}
 async function invite(){try{await navigator.clipboard.writeText(location.href);note('הקישור הועתק!')}catch{note('שלחו את קוד החדר לחברים')}}
 function note(x){msg.textContent=x}
 async function api(a,data){
